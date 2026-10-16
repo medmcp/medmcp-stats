@@ -1,34 +1,96 @@
-"""Tests for domain tools.
+"""Tool adapters: JSON-safe results with display rules.
 
 Pattern for testing MCP tools: call the plain Python function directly.
 No MCP server or subprocess needed — tools are just annotated functions.
 """
 
-import pytest
+from __future__ import annotations
 
-from medmcp_stats.tools.example import add_numbers, process_image
+import json
+from pathlib import Path
 
-
-def test_add_numbers_basic() -> None:
-    """Tool returns correct sum for positive inputs."""
-    assert add_numbers(1.0, 2.0) == {"result": 3.0}
-
-
-def test_add_numbers_negative() -> None:
-    """Tool handles negative operands."""
-    assert add_numbers(-5.0, 3.0) == {"result": -2.0}
-
-
-def test_add_numbers_zero() -> None:
-    """Tool handles zero."""
-    assert add_numbers(0.0, 0.0) == {"result": 0.0}
+from medmcp_stats.tools.analysis import (
+    check_assumptions,
+    compare_groups,
+    contingency_test,
+    correlate,
+    describe_table,
+)
+from medmcp_stats.tools.figures import make_figure, restyle_figure
 
 
-def test_process_image_workspace_confinement(tmp_path: pytest.TempPathFactory) -> None:
-    """Output files must not escape the workspace directory.
+def _json_safe(result: object) -> None:
+    """Results cross JSON-RPC: no NaN, no numpy types."""
+    json.dumps(result, allow_nan=False)
 
-    Implement this test once process_image is implemented:
-    verify that all outputs lie under output_dir.
-    """
-    with pytest.raises(NotImplementedError):
-        process_image(tmp_path / "input.nii.gz", tmp_path / "output")  # type: ignore[arg-type]
+
+def test_describe_table(ms_table: Path, out: Path) -> None:
+    """Every column is summarised; ids are flagged, not listed."""
+    result = describe_table(ms_table, out)
+    _json_safe(result)
+    by_name = {c["column"]: c for c in result["columns"]}
+    assert by_name["patient_id"]["type"] == "text / identifier-like"
+    assert "P001" not in json.dumps(result)
+    assert Path(result["summary_path"]).is_file()
+    assert "DISPLAY RULES" in result["_render"]
+
+
+def test_check_assumptions(ms_table: Path) -> None:
+    """Normality per group and a recommended test."""
+    result = check_assumptions(ms_table, "lesion_volume_ml", "subtype")
+    _json_safe(result)
+    assert set(result["groups"]) == {"RRMS", "SPMS", "PPMS"}
+    assert result["recommended_test"] == "Kruskal-Wallis test"
+
+
+def test_compare_groups_long_and_wide(ms_table: Path, out: Path) -> None:
+    """Long and wide layouts both work and produce a manuscript sentence."""
+    long = compare_groups(ms_table, out, "lesion_volume_ml", "subtype")
+    _json_safe(long)
+    assert long["test"] == "Kruskal-Wallis test"
+    assert len(long["posthoc"]) == 3
+    assert long["report_sentence"].startswith(
+        "lesion_volume_ml did not differ significantly between subtype groups"
+    )
+    assert Path(long["results_path"]).is_file()
+
+    wide = compare_groups(ms_table, out, ["nfl_baseline", "nfl_month12"], paired=True)
+    _json_safe(wide)
+    assert wide["paired"] is True
+    assert wide["report_sentence"].startswith("nfl_baseline and nfl_month12 differed")
+
+
+def test_compare_groups_with_filter(ms_table: Path, out: Path) -> None:
+    """Filters narrow the rows before testing."""
+    result = compare_groups(ms_table, out, "age", "subtype", where=["sex == F"], method="anova")
+    assert sum(g["n"] for g in result["groups"]) < 90  # type: ignore[misc]
+
+
+def test_correlate(ms_table: Path) -> None:
+    """Correlation with CI, auto method and a sentence."""
+    result = correlate(ms_table, "lesion_volume_ml", "EDSS", covariates=["age"])
+    _json_safe(result)
+    assert result["method"] == "spearman"
+    assert "controlling for age" in result["report_sentence"]
+
+
+def test_contingency(ms_table: Path, out: Path) -> None:
+    """Counts, test and odds ratio for a 2x2 table."""
+    result = contingency_test(ms_table, out, "relapse", "sex")
+    _json_safe(result)
+    assert result["odds_ratio"] is not None
+    assert sum(sum(r.values()) for r in result["observed"].values()) == 90
+
+
+def test_make_and_restyle_figure(ms_table: Path, out: Path) -> None:
+    """A figure, then a restyled version beside it."""
+    fig = make_figure(
+        ms_table, out, "box", y="EDSS", x="subtype", significance="stars", y_label="EDSS"
+    )
+    _json_safe(fig)
+    assert fig["figure_path"].endswith(".png")
+    assert len(fig["statistics"]) == 3
+    assert fig["statistics_path"] and Path(fig["statistics_path"]).is_file()
+    again = restyle_figure(Path(fig["spec_path"]), palette="Greys", colors={"PPMS": "firebrick"})
+    _json_safe(again)
+    assert again["figure_path"].endswith("_v2.png")

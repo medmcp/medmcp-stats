@@ -4,8 +4,8 @@ build-backend = "uv_build"
 
 [project]
 name = "medmcp-stats"
-version = "0.0.0"
-description = "Template for medmcp ecosystem packages (stacks, foundations, tools)."
+version = "0.1.0"
+description = "MedMCP stack: publication-quality statistical figures and tests on tabular data."
 readme = "README.md"
 license = { file = "LICENSE" }
 authors = [
@@ -22,14 +22,24 @@ classifiers = [
     "Programming Language :: Python :: 3.13",
     "Topic :: Scientific/Engineering",
     "Topic :: Scientific/Engineering :: Artificial Intelligence",
-    "Topic :: Scientific/Engineering :: Image Processing",
+    "Topic :: Scientific/Engineering :: Visualization",
     "Topic :: Scientific/Engineering :: Medical Science Apps.",
 ]
-keywords = ["medical", "image processing", "ai-agent", "mcp"]
+keywords = ["medical", "statistics", "plotting", "publication figures", "ai-agent", "mcp"]
 requires-python = ">=3.12"
 dependencies = [
     "mcp>=1.0",
-    # "medmcp-dicom>=0.1",  # uncomment once medmcp-dicom is available
+    "pandas>=2.2",
+    "numpy>=1.26",
+    "scipy>=1.13",
+    "matplotlib>=3.9",
+    "seaborn>=0.13",
+    # Tests with effect sizes, Welch/RM ANOVA, Tukey, Games-Howell. 0.7 renamed the
+    # result columns (p-val -> p_val), which the engine reads by name.
+    "pingouin>=0.7",
+    "statsmodels>=0.14",      # multiple-comparison correction
+    "scikit-posthocs>=0.9",   # Dunn's test after Kruskal-Wallis
+    "openpyxl>=3.1",          # read .xlsx tables
 ]
 
 [project.scripts]
@@ -87,6 +97,9 @@ select = [
 ]
 
 ignore = ["D100", "D104"]
+# Figure text and captions use proper typography: ρ/τ/χ for statistics, × and the
+# minus sign in labels.
+allowed-confusables = ["×", "−", "ρ", "τ", "χ"]
 
 [tool.ruff.lint.pydocstyle]
 convention = "google"
@@ -98,6 +111,13 @@ quote-style = "double"
 include = ["src", "tests"]
 pythonVersion = "3.12"
 typeCheckingMode = "strict"
+# pandas/seaborn/matplotlib/pingouin/statsmodels ship no (or partial) type stubs;
+# relax only the unknown-type rules they trigger, keeping strictness elsewhere.
+reportMissingTypeStubs = false
+reportUnknownMemberType = false
+reportUnknownArgumentType = false
+reportUnknownVariableType = false
+reportUnknownParameterType = false
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

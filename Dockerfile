@@ -15,6 +15,12 @@ LABEL org.medmcp.stack='{"name": "medmcp-stats", "gpu": false, "tool_timeout_sec
 
 WORKDIR /app
 
+# Journals ask for Arial/Helvetica or Times. Liberation Sans/Serif are metrically
+# identical open replacements; without them matplotlib falls back to DejaVu Sans.
+RUN apt-get update && \
+    apt-get install -y --no-install-recommends fonts-liberation2 && \
+    rm -rf /var/lib/apt/lists/*
+
 # Frozen install from the committed lock (build-time network; runtime offline).
 COPY pyproject.toml uv.lock README.md LICENSE ./
 COPY src ./src
@@ -22,7 +28,12 @@ RUN --mount=type=cache,target=/root/.cache/uv \
     uv sync --frozen --no-dev
 
 ENV PATH=/app/.venv/bin:$PATH \
-    UV_NO_SYNC=1
+    UV_NO_SYNC=1 \
+    MPLCONFIGDIR=/app/.matplotlib
+
+# Build matplotlib's font cache now: the core starts a fresh container per session
+# (--rm), and scanning fonts on every start would eat into the startup budget.
+RUN python -c "import matplotlib.font_manager as fm; fm.findfont('Liberation Sans', fallback_to_default=False)"
 
 # stdio MCP server. tini reaps the process and forwards signals; stdio passes through.
 ENTRYPOINT ["tini", "--", "medmcp-stats"]

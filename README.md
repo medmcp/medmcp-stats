@@ -1,62 +1,95 @@
 # medmcp-stats
 
-Scaffolding template for packages in the [medmcp](https://github.com/medmcp) ecosystem — foundations (e.g. `medmcp-dicom`), stacks (e.g. `medmcp-neuro`), and supporting tools.
-
-Each package built from this template is a **distributable Python package** that exposes an **MCP (Model Context Protocol) server** over stdio.
-An LLM (e.g. a local Gemma4 instance) invokes the registered tools by name to perform medical image processing tasks.
-
-Click **Use this template** on GitHub to scaffold a new package.
+An [MCP](https://modelcontextprotocol.io) stack for **statistical analysis and
+publication-quality figures** in the [medmcp](https://github.com/medmcp) ecosystem.
+A clinician points the agent at a table already in the workspace (CSV, TSV or
+Excel) and asks for a comparison or a figure; a local LLM picks the tools, and
+every call is gated behind an explicit user approval.
 
 > [!WARNING]
 > MedMCP and its ecosystem are research software under active development and are **not licensed for clinical use**.
 
 ---
 
-## Tool inventory
+## Design
 
-<!-- Replace this table after scaffolding. One row per registered MCP tool. -->
+- **Any table, no conversion step.** Tools read the spreadsheet directly. Rows can
+  be filtered per call (`where=["sex == F", "age >= 40"]`); filters are parsed,
+  never evaluated as code.
+- **The user chooses the test; the tool informs.** `method="auto"` picks a test
+  from normality (Shapiro-Wilk) and equal-variance (Levene) checks and says why.
+  An explicit method always runs, with a non-binding advisory when the checks argue
+  against it. Every result names its test, effect size and multiple-comparison
+  correction.
+- **Figures ready for a journal.** Sized to real column widths (single 89 mm,
+  1.5-column 120 mm, double 183 mm), 7-9 pt sans-serif text, thin lines, no top
+  and right spines, and the colour-blind-safe Okabe-Ito palette. Every figure is
+  written as a 300 dpi PNG (for the viewer) plus SVG with editable text and PDF with
+  embedded TrueType fonts (TIFF on request).
+- **Restyle without re-analysis.** Each figure is saved with its recipe
+  (`<name>.plot.json`); `restyle_figure` changes colours, labels, group order,
+  size, font or significance marks and writes `_v2`, `_v3` … beside the original.
+- **Draft text for the manuscript.** Figures return a draft legend (what the marks
+  show, the test, the correction, n per group); tests return a results sentence
+  with the statistic, p-value, effect size and group summaries.
+- **Aggregates only.** Results carry group summaries, never row-level values.
+  Identifier-like columns are counted, not listed.
+
+## Tool inventory
 
 | Tool name | Description | Inputs | Outputs |
 |---|---|---|---|
-| `add_numbers` | Placeholder — adds two floats | `a: float`, `b: float` | `{"result": float}` |
+| `describe_table` | Column overview: type, missing values, numeric summary or level counts. | table, optional filters | per-column summary + CSV |
+| `check_assumptions` | Shapiro-Wilk per group (or paired differences), Levene, and the test they point to. | table, outcome, group / paired columns | normality table, recommendation |
+| `compare_groups` | t-test, Welch, Mann-Whitney, paired t, Wilcoxon; one-way, Welch and repeated-measures ANOVA, Kruskal-Wallis, Friedman; post-hoc Tukey, Games-Howell, Dunn or corrected pairwise tests. | table, outcome, group (long or wide layout), method | statistic, p, effect size, group table, post-hoc, results sentence + CSV |
+| `correlate` | Pearson, Spearman or Kendall with 95 % CI; partial correlation with covariates. | table, two columns, covariates | r, CI, p, sentence |
+| `contingency_test` | Chi-square or Fisher's exact test; Cramér's V; odds ratio for 2x2. | table, two categorical columns | counts, expected counts, p, effect sizes + CSV |
+| `make_figure` | Box, violin, strip, swarm, bar, point, scatter, line, histogram, KDE, ECDF, Q-Q, correlation heatmap, Bland-Altman; optional significance brackets, regression line, correlation label. | table, kind, columns, statistics and style options | PNG + SVG + PDF, recipe, caption, bracket statistics |
+| `restyle_figure` | Re-draw a figure with new colours, labels, order, size, font, error bars or marks. | recipe path, changes | new version of the figure |
+
+### Typical workflow
+
+```text
+describe_table      clinical.xlsx ───────────▶ columns, types, missingness
+check_assumptions   EDSS by subtype ─────────▶ normality → Kruskal-Wallis recommended
+compare_groups      EDSS by subtype ─────────▶ H(2), p, ε², Dunn post-hoc, sentence
+make_figure         box, significance=stars ─▶ box_EDSS_by_subtype.{png,svg,pdf}
+restyle_figure      colours, y label, order ─▶ box_EDSS_by_subtype_v2.{png,svg,pdf}
+```
 
 ### Bundled tools
 
-<!-- REPLACE THIS SECTION, and keep it in step with NOTICE.
+This stack bundles no third-party tools or model weights. Its image installs these
+Python libraries from PyPI, each under its own licence:
 
-A stack that wraps third-party software, or bakes pretrained weights into its
-published image, redistributes them: each stays under its own license and most
-carry citation requirements. List what you bundle, what uses it, where it comes
-from, and under what licence — one row each — then mirror it in NOTICE.
-
-| Tool / weights | Used by | Source | License |
-|---|---|---|---|
-| example-tool | `your_tool` | [upstream](https://example.org) package dependency (baked into the image) | [Apache 2.0](https://example.org/LICENSE) |
--->
-
-N/A — placeholder package. It bundles no third-party tools and no pretrained
-weights, so there is nothing to attribute yet.
+| Library | Used by | License |
+|---|---|---|
+| [pandas](https://pandas.pydata.org) | all tools (tables) | BSD-3-Clause |
+| [SciPy](https://scipy.org) | tests, normality checks | BSD-3-Clause |
+| [pingouin](https://pingouin-stats.org) | t-tests, ANOVAs, post-hoc tests, effect sizes, correlations | GPL-3.0 |
+| [scikit-posthocs](https://github.com/maximtrp/scikit-posthocs) | Dunn's test | MIT |
+| [statsmodels](https://www.statsmodels.org) | multiple-comparison correction, odds ratios | BSD-3-Clause |
+| [matplotlib](https://matplotlib.org) | figures | PSF-based (matplotlib licence) |
+| [seaborn](https://seaborn.pydata.org) | figures | BSD-3-Clause |
+| [openpyxl](https://openpyxl.readthedocs.io) | reading `.xlsx` tables | MIT |
+| [Liberation fonts](https://github.com/liberationfonts/liberation-fonts) | figure text (metric-compatible with Arial and Times New Roman) | SIL OFL 1.1 |
 
 ### Citation
 
-<!-- REPLACE THIS SECTION if your stack wraps published scientific methods.
-Results produced with them should cite the underlying work, not this package:
+Results rest on standard methods and libraries. When a paper reports them, cite the
+libraries used, for example:
 
-- **Tool name** — Author A, et al. Title. *Journal* (Year). [doi:...](https://doi.org/...)
--->
-
-N/A — placeholder package, no third-party methods to cite.
+- **pingouin** — Vallat R. Pingouin: statistics in Python. *Journal of Open Source Software* 3(31):1026 (2018). [doi:10.21105/joss.01026](https://doi.org/10.21105/joss.01026)
+- **SciPy** — Virtanen P, et al. SciPy 1.0: fundamental algorithms for scientific computing in Python. *Nature Methods* 17:261-272 (2020). [doi:10.1038/s41592-019-0686-2](https://doi.org/10.1038/s41592-019-0686-2)
+- **seaborn** — Waskom ML. seaborn: statistical data visualization. *Journal of Open Source Software* 6(60):3021 (2021). [doi:10.21105/joss.03021](https://doi.org/10.21105/joss.03021)
+- **Okabe-Ito palette** — Okabe M, Ito K. Color Universal Design (CUD): how to make figures and presentations that are friendly to colorblind people (2008). [jfly.uni-koeln.de/color](https://jfly.uni-koeln.de/color/)
 
 Full third-party attribution belongs in [`NOTICE`](NOTICE).
 
 ### Hardware requirements
 
-<!-- Document GPU/CPU/RAM requirements per tool, e.g.:
-- `brain_extract`: CUDA GPU recommended (≥8 GB VRAM), CPU fallback available (~3× slower)
-- `register`: CPU-only, ≥16 GB RAM for typical T1w volumes
--->
-
-N/A — placeholder package.
+CPU only, no GPU and no weights. A figure or test takes well under a second on
+tables of a few thousand rows.
 
 ---
 
@@ -64,7 +97,7 @@ N/A — placeholder package.
 
 | Skill | What it is for |
 |---|---|
-| `<task-name>` | REPLACE ME — one line on the task this skill guides the agent through. |
+| `statistical-analysis` | From a table to a reported comparison and a journal-ready figure: inspect, check assumptions, test, plot, restyle. |
 
 Skills live in `src/<package>/skills/<task-name>/SKILL.md`: the workflow steps and
 the gotchas for a task, not a description of the tools. The `name:` field must
@@ -116,7 +149,7 @@ in `pyproject.toml` against the fleet driver floor (CUDA 12.8 / driver R570).
 
 ### Staying in sync with the template
 
-Files shared with [medmcp-stats](https://github.com/medmcp/medmcp-stats) are
+Files shared with [medmcp-template](https://github.com/medmcp/medmcp-template) are
 listed in `scripts/shared-files.txt`. The **Template drift** workflow reports when
 one of them diverges; `./scripts/sync-from-template.sh` pulls them back. A change
 that belongs in every stack goes in the template, not here.

@@ -1,4 +1,4 @@
-"""Smoke tests — the template must pass CI out of the box."""
+"""Smoke tests: the package imports, registers its tools, and satisfies discovery."""
 
 import pytest
 

@@ -74,7 +74,7 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
-  # CHANGE ME: your stack's short name, i.e. ghcr.io/medmcp/<STACK>
+  # This stack's short name, i.e. ghcr.io/medmcp/<STACK>
   STACK: stats
 
 jobs:
@@ -129,7 +129,6 @@ jobs:
       # Smoke test: the installed package must launch and register its tools.
       # Runs natively on each arch, so an arm64-only import failure (a dependency
       # with no aarch64 wheel, say) is caught here rather than at install time.
-      # CHANGE ME: assert your own tool names.
       - name: Smoke test (tool registration)
         run: |
           docker run --rm --entrypoint python \
@@ -138,7 +137,8 @@ jobs:
           from medmcp_stats.server import mcp
           names = [t.name for t in asyncio.run(mcp.list_tools())]
           print('registered tools:', names)
-          assert 'add_numbers' in names, names
+          for expected in ('describe_table', 'compare_groups', 'make_figure', 'restyle_figure'):
+              assert expected in names, names
           "
       # The discovery label must parse — the core reads it to build the launch
       # recipe, and a malformed label makes the stack uninstallable.
@@ -146,7 +146,7 @@ jobs:
         run: |
           docker inspect --format '{{ index .Config.Labels "org.medmcp.stack" }}' \
             ghcr.io/medmcp/${{ env.STACK }}:main-${{ matrix.arch }} | tee /tmp/label.json
-          python -c "import json; d=json.load(open('/tmp/label.json')); assert d['name'], d"
+          python -c "import json; d=json.load(open('/tmp/label.json')); assert d['name']=='medmcp-stats' and d['gpu'] is False, d"
       # Verify the leg really built the architecture it claims — a mislabelled leg
       # would produce a manifest list uninstallable on one platform.
       - name: Check image architecture
