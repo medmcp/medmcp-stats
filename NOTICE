@@ -1,23 +1,44 @@
-medmcp-template
+medmcp-stats
 Copyright 2026 The MedMCP authors
 
-This product is licensed under the Apache License, Version 2.0 (see LICENSE).
+This product is licensed under the GNU General Public License, version 3 or
+(at your option) any later version (see LICENSE). It is GPL rather than
+Apache-2.0 like most MedMCP stacks because it builds on pingouin (GPL-3.0).
 
 ------------------------------------------------------------------------------
 Bundled third-party tools and model weights
 ------------------------------------------------------------------------------
 
-REPLACE THIS SECTION. A stack that wraps third-party tools, or that bakes their
-pretrained weights into its published image, redistributes them — each remains
-under its own license and most carry citation requirements of their own. List
-every one here, and mirror the citations in README.md.
+This stack bundles no third-party models or weights. Its container image
+installs the following libraries and fonts, each under its own license:
 
-Use this shape (see medmcp-neuro-core's NOTICE for a filled-in example):
+  - pingouin (compare_groups, check_assumptions, correlate) — t-tests, ANOVAs,
+    post-hoc tests, effect sizes and correlations.
+    GPL-3.0. https://pingouin-stats.org
+    Cite: Vallat R., "Pingouin: statistics in Python", Journal of Open Source
+    Software 3(31):1026 (2018).
 
-  - <tool name> (<the tool function that uses it>) — <one line on what it does>.
-    <License>. <upstream URL>
-    Cite: <author et al., "title", venue (year)>.
+  - SciPy (all tests) — distributions, normality and contingency tests.
+    BSD-3-Clause. https://scipy.org
+    Cite: Virtanen P. et al., "SciPy 1.0: fundamental algorithms for scientific
+    computing in Python", Nature Methods 17:261-272 (2020).
 
-If your stack bundles nothing third-party, say so explicitly rather than
-deleting the file — "this stack bundles no third-party models or weights" is
-information, an absent NOTICE is ambiguous.
+  - scikit-posthocs (compare_groups) — Dunn's test.
+    MIT. https://github.com/maximtrp/scikit-posthocs
+
+  - statsmodels (compare_groups, contingency_test, make_figure) — multiple-
+    comparison correction and odds ratios.
+    BSD-3-Clause. https://www.statsmodels.org
+
+  - pandas, matplotlib, seaborn, openpyxl — tables, figures, Excel reading.
+    BSD-3-Clause / matplotlib license / BSD-3-Clause / MIT.
+    Cite (seaborn): Waskom M.L., "seaborn: statistical data visualization",
+    Journal of Open Source Software 6(60):3021 (2021).
+
+  - Liberation fonts (make_figure, restyle_figure) — figure text, metrically
+    compatible with Arial, Helvetica and Times New Roman.
+    SIL Open Font License 1.1. https://github.com/liberationfonts/liberation-fonts
+
+  - Okabe-Ito colour palette (default figure colours).
+    Okabe M., Ito K., "Color Universal Design (CUD)" (2008).
+    https://jfly.uni-koeln.de/color/

@@ -1,6 +1,6 @@
 # syntax=docker/dockerfile:1
 #
-# medmcp-template — stack packaged as a fixed-environment MCP stdio server.
+# medmcp-stats — stack packaged as a fixed-environment MCP stdio server.
 # Derives from the shared `medmcp-base` image (built in the medmcp core repo:
 # `just docker-base`). CPU stacks just use it; GPU stacks request the GPU in their
 # stacks.d manifest (`--device nvidia.com/gpu=all`, CDI). Add any system packages
@@ -11,9 +11,15 @@ FROM ${BASE_IMAGE} AS runtime
 # Stack metadata for one-click install/discovery (read via `docker inspect`, never
 # by executing the image). Keep name/skills_path in sync with the package; set
 # "gpu": true for GPU stacks (the core then launches with --device nvidia.com/gpu=all).
-LABEL org.medmcp.stack='{"name": "medmcp-template", "gpu": false, "tool_timeout_sec": 1800, "skills_path": "/app/src/medmcp_template/skills"}'
+LABEL org.medmcp.stack='{"name": "medmcp-stats", "gpu": false, "tool_timeout_sec": 1800, "skills_path": "/app/src/medmcp_stats/skills"}'
 
 WORKDIR /app
+
+# Journals ask for Arial/Helvetica or Times. Liberation Sans/Serif are metrically
+# identical open replacements; without them matplotlib falls back to DejaVu Sans.
+RUN apt-get update && \
+    apt-get install -y --no-install-recommends fonts-liberation2 && \
+    rm -rf /var/lib/apt/lists/*
 
 # Frozen install from the committed lock (build-time network; runtime offline).
 COPY pyproject.toml uv.lock README.md LICENSE ./
@@ -22,7 +28,12 @@ RUN --mount=type=cache,target=/root/.cache/uv \
     uv sync --frozen --no-dev
 
 ENV PATH=/app/.venv/bin:$PATH \
-    UV_NO_SYNC=1
+    UV_NO_SYNC=1 \
+    MPLCONFIGDIR=/app/.matplotlib
+
+# Build matplotlib's font cache now: the core starts a fresh container per session
+# (--rm), and scanning fonts on every start would eat into the startup budget.
+RUN python -c "import matplotlib.font_manager as fm; fm.findfont('Liberation Sans', fallback_to_default=False)"
 
 # stdio MCP server. tini reaps the process and forwards signals; stdio passes through.
-ENTRYPOINT ["tini", "--", "medmcp-template"]
+ENTRYPOINT ["tini", "--", "medmcp-stats"]
