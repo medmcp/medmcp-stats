@@ -23,3 +23,4 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Row filters (`where`) are parsed, never evaluated as code.
   - The image installs Liberation fonts, metrically compatible with Arial and Times.
   - Skill `statistical-analysis`.
+- Licensed GPL-3.0-or-later, because the tests build on pingouin (GPL-3.0).

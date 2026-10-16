@@ -171,5 +171,10 @@ This project follows the [all-contributors](https://allcontributors.org) specifi
 
 ## License
 
-[Apache 2.0](LICENSE). Third-party tools, model weights, and templates bundled by
-this stack retain their own licenses and are attributed in [`NOTICE`](NOTICE).
+[GPL-3.0-or-later](LICENSE). Unlike most MedMCP stacks (Apache-2.0), this one is
+GPL because its tests build on [pingouin](https://pingouin-stats.org) (GPL-3.0).
+The stack runs as its own process and talks to the MedMCP core only over MCP, so
+the licence covers this stack, not the core or other stacks. Anyone who receives
+the image is entitled to its source. Third-party tools, model weights, and
+templates bundled by this stack retain their own licenses and are attributed in
+[`NOTICE`](NOTICE).

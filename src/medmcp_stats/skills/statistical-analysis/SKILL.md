@@ -6,7 +6,7 @@ description: >
   and draw journal-quality figures that can be restyled. Use when someone asks to
   compare groups, test a difference or association, or make a plot or figure from
   tabular data.
-license: Apache-2.0
+license: GPL-3.0-or-later
 compatibility: Requires the medmcp-stats MCP server (console script medmcp-stats).
 ---
 

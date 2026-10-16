@@ -1,7 +1,9 @@
 medmcp-stats
 Copyright 2026 The MedMCP authors
 
-This product is licensed under the Apache License, Version 2.0 (see LICENSE).
+This product is licensed under the GNU General Public License, version 3 or
+(at your option) any later version (see LICENSE). It is GPL rather than
+Apache-2.0 like most MedMCP stacks because it builds on pingouin (GPL-3.0).
 
 ------------------------------------------------------------------------------
 Bundled third-party tools and model weights
