@@ -14,9 +14,26 @@ from medmcp_stats.engine.plots import format_p
 PRIVACY = "Report aggregate statistics only, never row-level patient values or identifiers."
 
 
+# How the table was read (header row found, decimal commas, missing tokens) is
+# passed on, so the user knows what the numbers rest on.
+TABLE_NOTES_RULE = (
+    "If table_notes is not empty, say in one or two lines how the table was read "
+    "(for example the header row, decimal commas, empty or unnamed columns)."
+)
+
+
 def load(table_path: Path, sheet: str | None, where: list[str] | None) -> pd.DataFrame:
-    """Read a table and apply row filters."""
-    return apply_where(read_table(table_path, sheet), where)
+    """Read a table and apply row filters; the reader's notes stay in ``attrs``."""
+    frame = read_table(table_path, sheet)
+    notes = list(frame.attrs.get("read_notes", []))
+    filtered = apply_where(frame, where)
+    filtered.attrs["read_notes"] = notes
+    return filtered
+
+
+def table_notes(frame: pd.DataFrame) -> list[str]:
+    """What :func:`read_table` did to make the table readable."""
+    return [str(n) for n in frame.attrs.get("read_notes", [])]
 
 
 def col(frame: pd.DataFrame, name: str) -> str:

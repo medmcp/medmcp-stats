@@ -26,8 +26,132 @@ _WHERE_RE = re.compile(
 )
 
 
+# Cells that mean "no value" in exported clinical tables, beyond pandas' own
+# list, which is not used: it also turns "None" into a missing value, and "None"
+# is a real answer (no medication, no relapse). The empty cell is missing too.
+MISSING_TOKENS = frozenset(
+    {
+        "na",
+        "n.a.",
+        "n.a",
+        "nan",
+        "n/a",
+        "#n/a",
+        "null",
+        "-",
+        "--",
+        "\u2013",
+        "\u2014",
+        ".",
+        "?",
+        "missing",
+    }
+)
+_NUM_DOT = re.compile(r"^[+-]?(\d+(\.\d*)?|\.\d+)([eE][+-]?\d+)?$")
+_NUM_COMMA = re.compile(r"^[+-]?\d+,\d+$")
+_HEADER_SCAN_ROWS = 10
+
+
+def _is_missing(value: object) -> bool:
+    if value is None:
+        return True
+    if isinstance(value, float) and np.isnan(value):
+        return True
+    return isinstance(value, str) and (
+        not value.strip() or value.strip().casefold() in MISSING_TOKENS
+    )
+
+
+def _is_number(value: object) -> bool:
+    if isinstance(value, (int, float, np.integer, np.floating)) and not isinstance(value, bool):
+        return True
+    return isinstance(value, str) and bool(
+        _NUM_DOT.match(value.strip()) or _NUM_COMMA.match(value.strip())
+    )
+
+
+def _read_raw(p: Path, sheet: str | None) -> pd.DataFrame:
+    """Every cell as read, no header, nothing converted yet."""
+    suffix = p.suffix.lower()
+    if suffix in (".xlsx", ".xlsm"):
+        return pd.read_excel(
+            p, sheet_name=sheet if sheet is not None else 0, header=None, keep_default_na=False
+        )
+    if suffix == ".tsv":
+        return pd.read_csv(p, sep="\t", header=None, dtype=str, keep_default_na=False)
+    if suffix in (".csv", ".txt"):
+        # sep=None sniffs the delimiter: European exports often use ";".
+        return pd.read_csv(
+            p,
+            sep=None,
+            engine="python",
+            header=None,
+            dtype=str,
+            keep_default_na=False,
+            encoding="utf-8-sig",
+        )
+    raise ValueError(
+        f"unsupported table format {suffix!r}; use one of {', '.join(SUPPORTED_SUFFIXES)}"
+    )
+
+
+def _find_header(raw: pd.DataFrame) -> int:
+    """Index of the header row.
+
+    The first row, among the first few, that labels most of the columns with
+    text. Rows above it are titles or group labels.
+    """
+    filled = [
+        [not _is_missing(v) for v in raw.iloc[i]] for i in range(min(_HEADER_SCAN_ROWS, len(raw)))
+    ]
+    widest = max((sum(f) for f in filled), default=0)
+    for i, f in enumerate(filled):
+        cells = [v for v, ok in zip(raw.iloc[i], f, strict=True) if ok]
+        if sum(f) >= 0.6 * widest and cells and not any(_is_number(v) for v in cells):
+            return i
+    return 0
+
+
+def _convert(series: pd.Series) -> tuple[pd.Series, bool]:
+    """Missing tokens to NaN; an all-number column becomes numeric.
+
+    Returns the column and whether it used decimal commas.
+    """
+    values = [
+        np.nan if _is_missing(v) else (v.strip() if isinstance(v, str) else v) for v in series
+    ]
+    present = [v for v in values if not (isinstance(v, float) and np.isnan(v))]
+    if present and all(_is_number(v) for v in present):
+        texts = [v for v in present if isinstance(v, str)]
+        comma = any(_NUM_COMMA.match(v) for v in texts) and not any("." in v for v in texts)
+        out = cast(
+            "pd.Series",
+            pd.to_numeric(
+                pd.Series(
+                    [v.replace(",", ".") if comma and isinstance(v, str) else v for v in values],
+                    index=series.index,
+                ),
+                errors="coerce",
+            ),
+        )
+        return out, comma
+    return pd.Series(values, index=series.index, dtype=object), False
+
+
 def read_table(path: str | Path, sheet: str | None = None) -> pd.DataFrame:
-    """Read a CSV, TSV, or Excel table.
+    """Read a CSV, TSV, or Excel table the way a clinician's export usually is.
+
+    - The header row is found: title or group-label rows above it are skipped,
+      and a units row directly under it (``years``, ``mm3``) becomes part of the
+      column names.
+    - The delimiter is sniffed (``;`` exports), and a column written with decimal
+      commas (``28,09``) is read as numbers.
+    - ``na``, ``-``, ``N/A``, ``?`` and similar cells are missing, not a category.
+    - Empty unnamed columns (a trailing ``;``) and empty rows are dropped;
+      unnamed columns with values are named ``column_<n>``.
+
+    What was done is listed in ``frame.attrs["read_notes"]``, so a result can
+    tell the user how the table was read.
 
     Args:
         path: Absolute path to the table.
@@ -43,21 +167,79 @@ def read_table(path: str | Path, sheet: str | None = None) -> pd.DataFrame:
     p = Path(path)
     if not p.is_file():
         raise FileNotFoundError(f"table not found: {p}")
-    suffix = p.suffix.lower()
-    if suffix in (".xlsx", ".xlsm"):
-        frame = pd.read_excel(p, sheet_name=sheet if sheet is not None else 0)
-    elif suffix == ".tsv":
-        frame = pd.read_csv(p, sep="\t")
-    elif suffix in (".csv", ".txt"):
-        # sep=None sniffs the delimiter: European exports often use ";".
-        frame = pd.read_csv(p, sep=None, engine="python")
-    else:
-        raise ValueError(
-            f"unsupported table format {suffix!r}; use one of {', '.join(SUPPORTED_SUFFIXES)}"
+    raw = _read_raw(p, sheet)
+    if raw.empty:
+        raise ValueError(f"table has no rows: {p}")
+    notes: list[str] = []
+
+    h = _find_header(raw)
+    if h > 0:
+        labels = [str(v).strip() for i in range(h) for v in raw.iloc[i] if not _is_missing(v)]
+        notes.append(
+            f"The header is row {h + 1}; row(s) above it were skipped as titles or group "
+            f"labels: {'; '.join(labels)[:200]}."
         )
-    frame.columns = [str(c).strip() for c in frame.columns]
+    names = ["" if _is_missing(v) else str(v).strip() for v in raw.iloc[h]]
+    body = raw.iloc[h + 1 :].reset_index(drop=True)
+
+    # A units row: text under a header whose column is numeric below it.
+    if len(body) > 1:
+        first = body.iloc[0]
+        rest = body.iloc[1:]
+        units = {}
+        for j, v in enumerate(first):
+            col_rest = [x for x in rest.iloc[:, j] if not _is_missing(x)]
+            if (
+                isinstance(v, str)
+                and not _is_missing(v)
+                and not _is_number(v)
+                and col_rest
+                and all(_is_number(x) for x in col_rest)
+            ):
+                units[j] = v.strip()
+        texty = [v for v in first if not _is_missing(v)]
+        if units and len(units) >= 0.5 * max(1, len(texty)):
+            names = [f"{n} ({units[j]})" if j in units and n else n for j, n in enumerate(names)]
+            body = body.iloc[1:].reset_index(drop=True)
+            notes.append(f"Row {h + 2} holds units; they were added to the column names.")
+
+    columns: dict[str, pd.Series] = {}
+    dropped_empty = 0
+    comma_cols: list[str] = []
+    empty_named: list[str] = []
+    unnamed: list[str] = []
+    for j, name in enumerate(names):
+        series, comma = _convert(body.iloc[:, j])
+        if series.isna().all():
+            if not name:
+                dropped_empty += 1
+                continue
+            empty_named.append(name)
+        if not name:
+            name = f"column_{j + 1}"
+            unnamed.append(name)
+        base, k = name, 2
+        while name in columns:
+            name, k = f"{base}_{k}", k + 1
+        columns[name] = series
+        if comma:
+            comma_cols.append(name)
+    frame = pd.DataFrame(columns)
+    frame = frame.dropna(how="all").reset_index(drop=True)
     if frame.empty:
         raise ValueError(f"table has no rows: {p}")
+    if comma_cols:
+        notes.append(f"Decimal commas were read as numbers in: {', '.join(comma_cols)}.")
+    if dropped_empty:
+        notes.append(f"{dropped_empty} empty column(s) without a name were dropped.")
+    if empty_named:
+        notes.append(f"Column(s) with no values at all: {', '.join(empty_named)}.")
+    if unnamed:
+        notes.append(
+            f"Column(s) with values but no name: {', '.join(unnamed)}. The header may be "
+            "shifted against the values; check the column order."
+        )
+    frame.attrs["read_notes"] = notes
     return frame
 
 

@@ -9,6 +9,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Tables are read the way clinical exports usually are: the header row is found
+  (title or group-label rows above it are skipped, a units row under it joins the
+  column names), decimal commas in `;` files are numbers, `na`, `-`, `N/A`, `?`
+  and similar cells are missing (`None` stays a category), an empty unnamed
+  column from a trailing `;` is dropped, and a column with values but no name is
+  kept as `column_<n>`. Every analysis result lists what was done in
+  `table_notes`.
 - First release of the stats stack: statistical tests and publication-quality
   figures over any CSV, TSV or Excel table in the workspace.
   - `describe_table`, `check_assumptions`, `compare_groups` (t-test, Welch,
