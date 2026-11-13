@@ -9,7 +9,17 @@ import pandas as pd
 
 from medmcp_stats.engine import inference
 from medmcp_stats.engine.data import long_format, output_file
-from medmcp_stats.tools._common import PRIVACY, col, load, num, p_text, records, write_csv
+from medmcp_stats.tools._common import (
+    PRIVACY,
+    TABLE_NOTES_RULE,
+    col,
+    load,
+    num,
+    p_text,
+    records,
+    table_notes,
+    write_csv,
+)
 
 # ---------------------------------------------------------------------- describe
 
@@ -22,6 +32,8 @@ class DescribeResult(TypedDict):
         n_columns: Number of columns.
         columns: Per column: type, n, missing, unique, summary or level counts.
         summary_path: The overview as CSV.
+        table_notes: How the table was read (header row, decimal commas, empty
+            or unnamed columns); empty when nothing needed doing.
         _render: Mandatory display instructions for this result.
     """
 
@@ -29,6 +41,7 @@ class DescribeResult(TypedDict):
     n_columns: int
     columns: list[dict[str, object]]
     summary_path: str
+    table_notes: list[str]
     _render: str
 
 
@@ -64,11 +77,16 @@ def describe_table(
             {k: v for k, v in row.items() if v not in (None, "")} for row in records(table, 3)
         ],
         summary_path=write_csv(table, dest),
+        table_notes=table_notes(frame),
         _render=(
             "DISPLAY RULES — follow exactly:\n"
             "Show a compact table: column, type, n, missing, and the summary (median [IQR] "
             "for numeric, level counts for categorical). Point out columns with many "
-            "missing values and columns that look ordinal (few distinct values).\n" + PRIVACY + "\n"
+            "missing values and columns that look ordinal (few distinct values).\n"
+            + PRIVACY
+            + "\n"
+            + TABLE_NOTES_RULE
+            + "\n"
             "NEXT ACTION: ask which comparison or figure the user wants."
         ),
     )
@@ -89,6 +107,8 @@ class AssumptionResult(TypedDict):
         recommended_test: The test ``compare_groups`` would choose automatically.
         reason: Why.
         notes: Caveats.
+        table_notes: How the table was read (header row, decimal commas, empty
+            or unnamed columns); empty when nothing needed doing.
         _render: Mandatory display instructions for this result.
     """
 
@@ -100,6 +120,7 @@ class AssumptionResult(TypedDict):
     recommended_test: str
     reason: str
     notes: list[str]
+    table_notes: list[str]
     _render: str
 
 
@@ -112,7 +133,7 @@ def _groups(
     where: list[str] | None,
     sheet: str | None,
     order: list[str] | None,
-) -> tuple[inference.GroupData, str, str]:
+) -> tuple[inference.GroupData, str, str, list[str]]:
     frame = load(table_path, sheet, where)
     if isinstance(y, list) and len(y) == 1:
         y = y[0]
@@ -126,7 +147,7 @@ def _groups(
     if group is None:
         raise ValueError("give the grouping column x")
     gd = inference.group_data(data, value=value, group=group, subject=sub, order=order)
-    return gd, value, group
+    return gd, value, group, table_notes(frame)
 
 
 def check_assumptions(
@@ -157,7 +178,7 @@ def check_assumptions(
     Returns:
         An :class:`AssumptionResult`.
     """
-    gd, _, _ = _groups(table_path, y, x, subject, paired, where, sheet, order)
+    gd, _, _, notes = _groups(table_path, y, x, subject, paired, where, sheet, order)
     checks = inference.check_assumptions(gd)
     variance: dict[str, object] | None = None
     if checks.variance_test:
@@ -178,11 +199,16 @@ def check_assumptions(
         recommended_test=inference.TEST_NAMES[checks.recommended],
         reason=checks.reason,
         notes=checks.notes,
+        table_notes=notes,
         _render=(
             "DISPLAY RULES — follow exactly:\n"
             "Report per group: n, Shapiro-Wilk p and whether normality holds; then Levene's "
             "p if present; then the recommended test and the reason. Relay the notes. Make "
-            "clear these checks inform the choice; the user decides.\n" + PRIVACY + "\n"
+            "clear these checks inform the choice; the user decides.\n"
+            + PRIVACY
+            + "\n"
+            + TABLE_NOTES_RULE
+            + "\n"
             "NEXT ACTION: offer compare_groups with the recommended test, and a qq figure "
             "(make_figure kind='qq') to inspect normality visually."
         ),
@@ -211,6 +237,8 @@ class CompareResult(TypedDict):
         advisory: Non-binding notes about the choice.
         report_sentence: A results sentence for a manuscript.
         results_path: Descriptives, test and post-hoc tables as CSV.
+        table_notes: How the table was read (header row, decimal commas, empty
+            or unnamed columns); empty when nothing needed doing.
         _render: Mandatory display instructions for this result.
     """
 
@@ -229,6 +257,7 @@ class CompareResult(TypedDict):
     advisory: list[str]
     report_sentence: str
     results_path: str
+    table_notes: list[str]
     _render: str
 
 
@@ -311,7 +340,7 @@ def compare_groups(
     Returns:
         A :class:`CompareResult`.
     """
-    gd, value, group = _groups(table_path, y, x, subject, paired, where, sheet, order)
+    gd, value, group, notes = _groups(table_path, y, x, subject, paired, where, sheet, order)
     res = inference.compare(gd, method=method, posthoc=posthoc, p_adjust=p_adjust)
     wide = group == "variable"
     value_label = "_vs_".join(gd.order) if wide else value
@@ -382,12 +411,17 @@ def compare_groups(
         advisory=res.advisory,
         report_sentence=_sentence(res, subject_text, scope),
         results_path=str(dest),
+        table_notes=notes,
         _render=(
             "DISPLAY RULES — follow exactly:\n"
             "State the test and why it was used, then statistic, p_text and effect size. "
             "Show the per-group table (n, mean ± SD or median [IQR]). With post-hoc results, "
             "list each pair with its adjusted p-value. Relay every advisory verbatim. Offer "
-            "the report_sentence as a draft for the manuscript.\n" + PRIVACY + "\n"
+            "the report_sentence as a draft for the manuscript.\n"
+            + PRIVACY
+            + "\n"
+            + TABLE_NOTES_RULE
+            + "\n"
             "NEXT ACTION: offer a figure with make_figure (e.g. box or strip with "
             "significance='stars') using the same test."
         ),
@@ -411,6 +445,8 @@ class CorrelationResult(TypedDict):
         covariates: Variables partialled out.
         advisory: Non-binding notes.
         report_sentence: A results sentence for a manuscript.
+        table_notes: How the table was read (header row, decimal commas, empty
+            or unnamed columns); empty when nothing needed doing.
         _render: Mandatory display instructions for this result.
     """
 
@@ -424,6 +460,7 @@ class CorrelationResult(TypedDict):
     covariates: list[str]
     advisory: list[str]
     report_sentence: str
+    table_notes: list[str]
     _render: str
 
 
@@ -478,11 +515,16 @@ def correlate(
         covariates=covs,
         advisory=res.advisory,
         report_sentence=sentence,
+        table_notes=table_notes(frame),
         _render=(
             "DISPLAY RULES — follow exactly:\n"
             "Report method and why, coefficient with 95% CI, p_text and n. Relay every "
             "advisory. Correlation does not imply causation; say so only if the user "
-            "draws a causal conclusion. Offer the report_sentence as a draft.\n" + PRIVACY + "\n"
+            "draws a causal conclusion. Offer the report_sentence as a draft.\n"
+            + PRIVACY
+            + "\n"
+            + TABLE_NOTES_RULE
+            + "\n"
             "NEXT ACTION: offer a scatter figure (make_figure kind='scatter' with the "
             "same correlation method)."
         ),
@@ -507,6 +549,8 @@ class ContingencyResult(TypedDict):
         odds_ratio: Odds ratio with 95 % CI (2x2 only).
         advisory: Non-binding notes.
         results_path: The tables as CSV.
+        table_notes: How the table was read (header row, decimal commas, empty
+            or unnamed columns); empty when nothing needed doing.
         _render: Mandatory display instructions for this result.
     """
 
@@ -521,6 +565,7 @@ class ContingencyResult(TypedDict):
     odds_ratio: dict[str, object] | None
     advisory: list[str]
     results_path: str
+    table_notes: list[str]
     _render: str
 
 
@@ -587,11 +632,12 @@ def contingency_test(
         odds_ratio=odds,
         advisory=res.advisory,
         results_path=str(dest),
+        table_notes=table_notes(frame),
         _render=(
             "DISPLAY RULES — follow exactly:\n"
             "Show the observed counts table, then the test and why, the statistic, p_text, "
             "Cramér's V, and the odds ratio with 95% CI when present. Relay every "
-            "advisory.\n" + PRIVACY + "\n"
+            "advisory.\n" + PRIVACY + "\n" + TABLE_NOTES_RULE + "\n"
             "NEXT ACTION: offer a bar figure of the proportions or a related comparison."
         ),
     )
