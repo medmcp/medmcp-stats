@@ -9,6 +9,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `survival_analysis`: Kaplan-Meier from a table, with median survival and its 95% CI
+  per group, the log-rank test and the curve with numbers at risk (PNG, SVG, PDF),
+  all from lifelines. The event column may be text (`event_values`), and censored
+  rows may take their follow-up time from another column (`censor_duration`).
 - Tables are read the way clinical exports usually are: the header row is found
   (title or group-label rows above it are skipped, a units row under it joins the
   column names), decimal commas in `;` files are numbers, `na`, `-`, `N/A`, `?`

@@ -46,6 +46,7 @@ every call is gated behind an explicit user approval.
 | `contingency_test` | Chi-square or Fisher's exact test; Cramér's V; odds ratio for 2x2. | table, two categorical columns | counts, expected counts, p, effect sizes + CSV |
 | `make_figure` | Box, violin, strip, swarm, bar, point, scatter, line, histogram, KDE, ECDF, Q-Q, correlation heatmap, Bland-Altman; optional significance brackets, regression line, correlation label. | table, kind, columns, statistics and style options | PNG + SVG + PDF, recipe, caption, bracket statistics |
 | `restyle_figure` | Re-draw a figure with new colours, labels, order, size, font, error bars or marks. | recipe path, changes | new version of the figure |
+| `survival_analysis` | Kaplan-Meier median survival (95% CI) per group, log-rank test, and the curve with numbers at risk (lifelines). Events may be text (`event_values=["Deceased"]`); censored rows may keep their time in another column (`censor_duration`). | table, duration, event, groups | `km_*.{png,svg,pdf}`, `km_*_summary.csv` |
 
 ### Typical workflow
 
