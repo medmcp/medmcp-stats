@@ -24,7 +24,9 @@ def _table(tmp_path: Path) -> Path:
         ("B", "Not Available", "Not Available", "Not Available"),
     ]
     path = tmp_path / "surv.csv"
-    pd.DataFrame(rows, columns=["grp", "days", "status", "censor"]).to_csv(path, index=False)
+    pd.DataFrame(rows, columns=pd.Index(["grp", "days", "status", "censor"])).to_csv(
+        path, index=False
+    )
     return path
 
 
