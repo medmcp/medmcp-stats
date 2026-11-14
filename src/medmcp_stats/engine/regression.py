@@ -1,33 +1,62 @@
-"""Multivariable regression over the cohort (statsmodels).
+"""Multivariable regression from a table (statsmodels).
 
-Models EDSS-style outcomes properly, adjusting for confounders: linear (OLS),
-logistic, ordinal (the right choice for EDSS), and mixed-effects (repeated
-measures in longitudinal cohorts). Categorical predictors are encoded
-automatically; the threshold/variance nuisance parameters are not reported.
+Linear (OLS), logistic, ordinal (the usual choice for an ordinal score such as
+EDSS) and linear mixed-effects models (repeated measures, a random intercept per
+subject). Categorical predictors are treatment-coded against their first level;
+the ordinal cut-points and the mixed model's variance terms are not reported.
+Every coefficient, standard error, p-value, confidence interval and fit statistic
+is read from the fitted statsmodels result.
 """
 
 from __future__ import annotations
 
 import re
+import warnings
+from dataclasses import dataclass, field
 from typing import Literal, cast
 
-import anndata as ad
 import pandas as pd
 import statsmodels.formula.api as smf
 from statsmodels.miscmodels.ordinal_model import OrderedModel
 
+from medmcp_stats.engine.data import as_category, natural_order, resolve_column
+
 RegressionModel = Literal["ols", "logistic", "ordinal", "mixedlm"]
+
+MODEL_NAMES: dict[str, str] = {
+    "ols": "linear regression (OLS)",
+    "logistic": "logistic regression",
+    "ordinal": "ordinal logistic regression (proportional odds)",
+    "mixedlm": "linear mixed-effects model (random intercept per subject)",
+}
+
+_PLACEHOLDER = re.compile(r"C\((x\d+)\)|\b(x\d+)\b")
+
+
+@dataclass
+class RegressionFit:
+    """A fitted model as tidy coefficients plus what was done to the rows."""
+
+    coefficients: pd.DataFrame
+    model: str
+    outcome: str
+    predictors: list[str]
+    n: int
+    fit: dict[str, float | None]
+    notes: list[str] = field(default_factory=lambda: [])
 
 
 def _relabel(term: str, inverse: dict[str, str]) -> str:
-    """Map a formula term's safe placeholders back to original column names."""
-    for safe, original in inverse.items():
-        term = re.sub(rf"\b{safe}\b", original, term)
-    return term
+    """Map a formula term's placeholders back to the column names."""
+
+    def back(match: re.Match[str]) -> str:
+        return inverse.get(match.group(1) or match.group(2), match.group(0))
+
+    return _PLACEHOLDER.sub(back, term)
 
 
 def _coef_table(result: object) -> pd.DataFrame:
-    """Tidy fixed-effect coefficients; drop ordinal cutpoints + variance terms."""
+    """Tidy fixed-effect coefficients; drop ordinal cut-points and variance terms."""
     params = cast("pd.Series", result.params)  # type: ignore[attr-defined]
     bse = cast("pd.Series", result.bse)  # type: ignore[attr-defined]
     pvalues = cast("pd.Series", result.pvalues)  # type: ignore[attr-defined]
@@ -35,7 +64,7 @@ def _coef_table(result: object) -> pd.DataFrame:
     rows: list[dict[str, object]] = []
     for term in params.index:
         label = str(term)
-        if "/" in label or label.endswith("Var"):  # ordinal cutpoints / mixedlm variance
+        if "/" in label or label.endswith("Var"):  # ordinal cut-points / mixedlm variance
             continue
         low, high = conf.loc[term]
         rows.append(
@@ -43,96 +72,150 @@ def _coef_table(result: object) -> pd.DataFrame:
                 "term": label,
                 # Keep precision: tiny coefficients (e.g. per-mm3 effects) must not
                 # round to 0 next to a significant p-value.
-                "coef": round(float(params[term]), 6),
-                "std_err": round(float(bse[term]), 6),
+                "coef": float(params[term]),
+                "std_err": float(bse[term]),
                 "p_value": float(pvalues[term]),
-                "ci_low": round(float(low), 6),
-                "ci_high": round(float(high), 6),
+                "ci_low": float(low),
+                "ci_high": float(high),
             }
         )
     return pd.DataFrame(rows)
 
 
+def _fit_statistics(result: object, model: str) -> dict[str, float | None]:
+    """Fit statistics as statsmodels reports them for this kind of model."""
+    wanted = {
+        "ols": ["rsquared", "rsquared_adj", "aic", "bic"],
+        "logistic": ["prsquared", "llr_pvalue", "aic", "bic"],
+        "ordinal": ["llf", "aic", "bic"],
+        "mixedlm": ["llf"],
+    }[model]
+    out: dict[str, float | None] = {}
+    for name in wanted:
+        value = getattr(result, name, None)
+        out[name] = None if value is None else float(value)
+    return out
+
+
 def fit_regression(
-    adata: ad.AnnData,
+    frame: pd.DataFrame,
     *,
     outcome: str,
     predictors: list[str],
-    model: RegressionModel,
-    groups: str | None = None,
-) -> tuple[pd.DataFrame, dict[str, object]]:
+    model: RegressionModel = "ols",
+    subject: str | None = None,
+    positive: str | None = None,
+) -> RegressionFit:
     """Fit a regression of ``outcome`` on ``predictors``.
 
     Args:
-        adata: The cohort (variables read from ``.obs``).
+        frame: The table.
         outcome: The dependent variable.
-        predictors: Independent variables (numeric used as-is, others encoded).
-        model: ``"ols"``, ``"logistic"`` (binary outcome), ``"ordinal"`` (e.g.
-            EDSS), or ``"mixedlm"`` (repeated measures; needs ``groups``).
-        groups: Grouping variable for ``mixedlm`` (e.g. subject id).
+        predictors: Independent variables; numeric columns enter as they are,
+            other columns as categories against their first level.
+        model: ``"ols"``, ``"logistic"`` (two-valued outcome), ``"ordinal"``
+            (ordered score) or ``"mixedlm"`` (repeated measures; needs ``subject``).
+        subject: Subject id column for ``mixedlm``.
+        positive: For ``logistic``: the outcome value coded 1 (default: the
+            second of the two values in sorted order).
 
     Returns:
-        ``(coefficients, meta)`` — a tidy coefficient table and a summary dict.
+        A :class:`RegressionFit`.
 
     Raises:
-        KeyError: If a named variable is absent.
-        ValueError: If the outcome is unsuitable for the model, or ``mixedlm`` is
-            requested without ``groups``.
+        KeyError: If a named column is absent.
+        ValueError: If the outcome does not suit the model, or ``mixedlm`` lacks
+            ``subject``.
     """
-    obs = cast("pd.DataFrame", adata.obs)
-    numeric_features = {str(name) for name in adata.var_names}
-    for variable in [outcome, *predictors, *([groups] if groups else [])]:
-        if variable not in obs.columns:
-            raise KeyError(f"variable {variable!r} not in cohort columns: {list(obs.columns)}")
-    if model == "mixedlm" and not groups:
-        raise ValueError("mixedlm requires 'groups' (e.g. the subject id)")
+    if model not in MODEL_NAMES:
+        raise ValueError(f"model must be one of {list(MODEL_NAMES)}")
+    if not predictors:
+        raise ValueError("give at least one predictor")
+    out_col = resolve_column(frame, outcome)
+    pred_cols = [resolve_column(frame, p) for p in predictors]
+    if out_col in pred_cols:
+        raise ValueError(f"{out_col!r} is the outcome; it cannot also be a predictor")
+    sub_col = resolve_column(frame, subject) if subject else None
+    if model == "mixedlm" and sub_col is None:
+        raise ValueError("mixedlm needs subject (the column identifying each patient)")
+    notes: list[str] = []
 
-    # Use safe placeholder column names in the formula (so any original name —
-    # spaces, symbols — works), then map coefficient terms back afterwards.
-    safe = {var: f"x{i}" for i, var in enumerate([outcome, *predictors])}
-    frame = pd.DataFrame(index=obs.index)
+    # Placeholder names in the formula, so any column name (spaces, units,
+    # brackets) works; terms are mapped back afterwards.
+    safe = {var: f"x{i}" for i, var in enumerate([out_col, *pred_cols])}
+    data = pd.DataFrame(index=frame.index)
     if model == "logistic":
-        distinct = list(pd.unique(obs[outcome].dropna()))
-        if len(distinct) != 2:
-            raise ValueError(f"logistic needs a binary outcome; {outcome!r} has {len(distinct)}")
-        ordered = sorted(distinct, key=str)
-        mapped = cast("pd.Series", obs[outcome]).map({ordered[0]: 0, ordered[1]: 1})
-        binary = cast("pd.Series", pd.to_numeric(mapped, errors="coerce"))
-        frame[safe[outcome]] = binary.astype(float)
+        labels = as_category(cast("pd.Series", frame[out_col]))
+        levels = natural_order(labels.dropna().tolist())
+        if len(levels) != 2:
+            raise ValueError(
+                f"logistic needs an outcome with two values; {out_col!r} has {len(levels)}: "
+                f"{levels[:10]}"
+            )
+        one = str(positive) if positive is not None else levels[1]
+        if one not in levels:
+            raise ValueError(f"positive={positive!r} is not a value of {out_col!r}: {levels}")
+        zero = next(v for v in levels if v != one)
+        data[safe[out_col]] = labels.map({one: 1.0, zero: 0.0})
+        notes.append(f"{out_col} = {one} is coded 1 (the modelled event), {zero} is 0.")
     else:
-        frame[safe[outcome]] = pd.to_numeric(obs[outcome], errors="coerce")
+        values = cast("pd.Series", pd.to_numeric(frame[out_col], errors="coerce"))
+        if values.notna().sum() == 0:
+            raise ValueError(f"the outcome {out_col!r} has no numeric values")
+        data[safe[out_col]] = values
 
-    numeric_predictors = [p for p in predictors if p in numeric_features]
-    for predictor in predictors:
-        if predictor in numeric_features:
-            frame[safe[predictor]] = pd.to_numeric(obs[predictor], errors="coerce")
+    categorical: list[str] = []
+    for column in pred_cols:
+        series = cast("pd.Series", frame[column])
+        if pd.api.types.is_numeric_dtype(series):
+            data[safe[column]] = series
         else:
-            frame[safe[predictor]] = obs[predictor].astype(str)
-    if groups:
-        frame["g"] = obs[groups].astype(str)
-    frame = frame.dropna(subset=[safe[outcome], *[safe[p] for p in numeric_predictors]])
+            data[safe[column]] = as_category(series)
+            categorical.append(column)
+    if sub_col is not None:
+        data["subject"] = as_category(cast("pd.Series", frame[sub_col]))
 
-    terms = " + ".join(safe[p] if p in numeric_features else f"C({safe[p]})" for p in predictors)
-    formula = f"{safe[outcome]} ~ {terms}"
+    before = len(data)
+    data = data.dropna()
+    if len(data) < before:
+        where = "the outcome, a predictor" + (" or the subject column" if sub_col else "")
+        notes.append(f"{before - len(data)} of {before} rows left out: a missing value in {where}.")
+    if data.empty:
+        raise ValueError("no complete rows for this model")
+    for column in categorical:
+        levels = natural_order(data[safe[column]].tolist())
+        data[safe[column]] = pd.Categorical(data[safe[column]], categories=levels)
+        notes.append(f"Reference level of {column}: {levels[0]}.")
 
-    if model == "ols":
-        result = smf.ols(formula, data=frame).fit()
-    elif model == "logistic":
-        result = smf.logit(formula, data=frame).fit(disp=False)
-    elif model == "ordinal":
-        result = OrderedModel.from_formula(formula, data=frame, distr="logit").fit(
-            method="bfgs", disp=False
-        )
-    else:  # mixedlm
-        result = smf.mixedlm(formula, data=frame, groups=frame["g"]).fit()
+    terms = " + ".join(f"C({safe[p]})" if p in categorical else safe[p] for p in pred_cols)
+    formula = f"{safe[out_col]} ~ {terms}"
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        if model == "ols":
+            result = smf.ols(formula, data=data).fit()
+        elif model == "logistic":
+            result = smf.logit(formula, data=data).fit(disp=False)
+        elif model == "ordinal":
+            result = OrderedModel.from_formula(formula, data=data, distr="logit").fit(
+                method="bfgs", disp=False
+            )
+        else:
+            result = smf.mixedlm(formula, data=data, groups=data["subject"]).fit()
+            notes.append(f"{data['subject'].nunique()} subjects, {len(data)} rows.")
+    # Only the library's own warnings (convergence, boundary, singular fit).
+    own = [w for w in caught if w.category.__module__.startswith("statsmodels")]
+    for message in dict.fromkeys(str(w.message).strip() for w in own):
+        notes.append(f"statsmodels warned: {message}")
 
-    inverse = {safe_name: original for original, safe_name in safe.items()}
+    inverse = {placeholder: original for original, placeholder in safe.items()}
     coefficients = _coef_table(result)
-    coefficients["term"] = [_relabel(str(term), inverse) for term in coefficients["term"]]
-    meta: dict[str, object] = {
-        "model": model,
-        "outcome": outcome,
-        "predictors": list(predictors),
-        "n": int(frame.shape[0]),
-    }
-    return coefficients, meta
+    coefficients["term"] = [_relabel(str(t), inverse) for t in coefficients["term"]]
+    return RegressionFit(
+        coefficients=coefficients,
+        model=model,
+        outcome=out_col,
+        predictors=pred_cols,
+        n=len(data),
+        fit=_fit_statistics(result, model),
+        notes=notes,
+    )

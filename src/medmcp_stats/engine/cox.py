@@ -1,148 +1,141 @@
-"""Time-to-event analysis: Kaplan-Meier and Cox proportional hazards (lifelines).
+"""Cox proportional-hazards model from a table (lifelines).
 
-For outcomes like time-to-EDSS-progression. Kaplan-Meier estimates survival
-(optionally per group, with a log-rank test); Cox gives covariate-adjusted hazard
-ratios. ``event`` is the 0/1 indicator (1 = event observed, 0 = censored).
+Hazard ratios, their confidence intervals and p-values come from
+``CoxPHFitter.summary``; the check of the proportional-hazards assumption per
+term is lifelines' ``proportional_hazard_test`` (scaled Schoenfeld residuals,
+rank-transformed time). The rows are the ones :func:`survival_data` prepared, so
+the event and censoring are derived the same way as for the Kaplan-Meier curve.
 """
 
 from __future__ import annotations
 
-import math
+import warnings
+from dataclasses import dataclass, field
 from typing import cast
 
-import anndata as ad
-import numpy as np
 import pandas as pd
-from lifelines import CoxPHFitter, KaplanMeierFitter
-from lifelines.statistics import multivariate_logrank_test
+from lifelines import CoxPHFitter
+from lifelines.statistics import proportional_hazard_test
+
+from medmcp_stats.engine.data import natural_order
+
+# Rule of thumb for a Cox model: about ten events per estimated coefficient.
+_EVENTS_PER_TERM = 10
 
 
-def _num(obs: pd.DataFrame, column: str) -> pd.Series:
-    """Coerce a cohort column to numeric."""
-    return cast("pd.Series", pd.to_numeric(obs[column], errors="coerce"))
+@dataclass
+class CoxFit:
+    """Hazard ratios per term and what was done to the rows."""
 
-
-def _median(fitter: KaplanMeierFitter) -> float | None:
-    """Median survival, or None if not reached (infinite)."""
-    median = float(fitter.median_survival_time_)
-    return median if math.isfinite(median) else None
-
-
-def fit_kaplan_meier(
-    obs: pd.DataFrame, *, duration: str, event: str, groups: str | None = None
-) -> tuple[pd.DataFrame, float | None]:
-    """Kaplan-Meier survival, optionally stratified with a log-rank test.
-
-    Returns a per-group summary (n, events, median survival) and the log-rank
-    p-value (None when ``groups`` is not given).
-    """
-    frame = pd.DataFrame({"dur": _num(obs, duration), "ev": _num(obs, event)})
-    if groups:
-        frame["grp"] = cast("pd.Series", obs[groups]).astype(str)
-    frame = frame.dropna(subset=["dur", "ev"])
-
-    labels = [str(g) for g in sorted(frame["grp"].unique())] if groups else ["all"]
-    rows: list[dict[str, object]] = []
-    for label in labels:
-        sub = frame if not groups else frame[frame["grp"] == label]
-        fitter = KaplanMeierFitter().fit(sub["dur"], event_observed=sub["ev"])
-        rows.append(
-            {
-                "group": label,
-                "n": int(sub.shape[0]),
-                "events": int(sub["ev"].sum()),
-                "median_survival": _median(fitter),
-            }
-        )
-
-    logrank_p: float | None = None
-    if groups and len(labels) >= 2:
-        test = multivariate_logrank_test(frame["dur"], frame["grp"], frame["ev"])
-        logrank_p = float(test.p_value)
-    return pd.DataFrame(rows), logrank_p
+    summary: pd.DataFrame
+    n: int
+    events: int
+    terms: list[str]
+    notes: list[str] = field(default_factory=lambda: [])
 
 
 def fit_cox(
-    obs: pd.DataFrame,
-    *,
-    duration: str,
-    event: str,
-    covariates: list[str],
-    numeric_features: set[str],
-) -> tuple[pd.DataFrame, int]:
-    """Cox proportional-hazards model; returns a hazard-ratio table and n."""
-    data: dict[str, pd.Series] = {"dur": _num(obs, duration), "ev": _num(obs, event)}
-    for covariate in covariates:
-        if covariate in numeric_features:
-            data[covariate] = _num(obs, covariate)
-        else:
-            data[covariate] = cast("pd.Series", obs[covariate]).astype(str)
-    frame = pd.get_dummies(pd.DataFrame(data).dropna(), drop_first=True)
+    data: pd.DataFrame, *, covariates: list[str], group: str | None = None, alpha: float = 0.05
+) -> CoxFit:
+    """Fit a Cox model of ``dur``/``ev`` on the group (``grp``) and *covariates*.
 
-    cox = CoxPHFitter().fit(frame, duration_col="dur", event_col="ev")
-    summary = cast("pd.DataFrame", cox.summary)
+    Args:
+        data: Rows from :func:`survival_data` with ``dur``, ``ev``, optionally
+            ``grp``, and one column per covariate.
+        covariates: Covariate columns of *data*. Numeric columns enter as they
+            are; other columns as indicators against their first level.
+        group: Name of the grouping column, used to label ``grp``.
+        alpha: 1 - confidence level of the intervals.
+
+    Returns:
+        A :class:`CoxFit`.
+
+    Raises:
+        ValueError: If there is nothing to model or no complete rows.
+    """
+    columns = ["dur", "ev"]
+    names: dict[str, str] = {}
+    if "grp" in data:
+        names["grp"] = group or "group"
+        columns.append("grp")
+    columns += covariates
+    if len(columns) == 2:
+        raise ValueError("a Cox model needs a group column or at least one covariate")
+    notes: list[str] = []
+    frame = cast("pd.DataFrame", data[columns]).rename(columns=names)
+    before = len(frame)
+    frame = frame.dropna()
+    if len(frame) < before:
+        notes.append(
+            f"Cox model: {before - len(frame)} of {before} rows left out for a missing "
+            "covariate value."
+        )
+    if frame.empty:
+        raise ValueError("no complete rows for the Cox model")
+
+    parts: list[pd.DataFrame] = [cast("pd.DataFrame", frame[["dur", "ev"]])]
+    terms: list[str] = []
+    for column in [c for c in frame.columns if c not in ("dur", "ev")]:
+        series = cast("pd.Series", frame[column])
+        if pd.api.types.is_numeric_dtype(series):
+            parts.append(series.astype(float).to_frame(column))
+            terms.append(column)
+            continue
+        levels = natural_order(series.astype(str).tolist())
+        if len(levels) < 2:
+            notes.append(f"{column} has a single value ({levels[0]}) and is left out.")
+            continue
+        dummies = pd.get_dummies(
+            pd.Categorical(series.astype(str), categories=levels),
+            prefix=column,
+            prefix_sep=": ",
+            drop_first=True,
+            dtype=float,
+        )
+        dummies.index = frame.index
+        parts.append(dummies)
+        terms += [str(c) for c in dummies.columns]
+        notes.append(f"Reference level of {column}: {levels[0]}.")
+    design = pd.concat(parts, axis=1)
+    if not terms:
+        raise ValueError("no covariate with more than one value")
+
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        cph = CoxPHFitter(alpha=alpha).fit(design, duration_col="dur", event_col="ev")
+        ph = proportional_hazard_test(cph, design, time_transform="rank").summary
+    # Only the library's own warnings (convergence, boundary, singular fit).
+    own = [w for w in caught if w.category.__module__.startswith("lifelines")]
+    for message in dict.fromkeys(str(w.message).strip() for w in own):
+        notes.append(f"lifelines warned: {message[:300]}")
+    summary = cast("pd.DataFrame", cph.summary)
+    ph_p = {str(k): float(v) for k, v in cast("pd.Series", ph["p"]).items()}
+    level = f"{round(100 * (1 - alpha))}%"
     rows: list[dict[str, object]] = []
     for term in summary.index:
         rows.append(
             {
                 "covariate": str(term),
-                "hazard_ratio": round(float(summary.loc[term, "exp(coef)"]), 4),
-                "coef": round(float(summary.loc[term, "coef"]), 4),
+                "hazard_ratio": float(summary.loc[term, "exp(coef)"]),
+                "ci_low": float(summary.loc[term, f"exp(coef) lower {level}"]),
+                "ci_high": float(summary.loc[term, f"exp(coef) upper {level}"]),
+                "coef": float(summary.loc[term, "coef"]),
                 "p_value": float(summary.loc[term, "p"]),
-                "hr_low": round(float(summary.loc[term, "exp(coef) lower 95%"]), 4),
-                "hr_high": round(float(summary.loc[term, "exp(coef) upper 95%"]), 4),
+                "ph_test_p": ph_p.get(str(term), float("nan")),
             }
         )
-    return pd.DataFrame(rows), int(frame.shape[0])
-
-
-def fit_survival(
-    adata: ad.AnnData,
-    *,
-    duration: str,
-    event: str,
-    model: str,
-    covariates: list[str] | None = None,
-    groups: str | None = None,
-) -> tuple[pd.DataFrame, dict[str, object]]:
-    """Fit a survival model.
-
-    Args:
-        adata: The cohort.
-        duration: Time-to-event/censoring column.
-        event: Event indicator column (1 = event, 0 = censored).
-        model: ``"km"`` (Kaplan-Meier) or ``"cox"`` (Cox PH).
-        covariates: Covariates for ``cox``.
-        groups: Stratifying variable for ``km`` (adds a log-rank test).
-
-    Returns:
-        ``(summary, meta)`` — the survival/HR table and a summary dict.
-
-    Raises:
-        KeyError: If a named variable is absent.
-        ValueError: If ``cox`` is requested without covariates.
-    """
-    obs = cast("pd.DataFrame", adata.obs)
-    numeric_features = {str(name) for name in adata.var_names}
-    needed = [duration, event, *(covariates or []), *([groups] if groups else [])]
-    for variable in needed:
-        if variable not in obs.columns:
-            raise KeyError(f"variable {variable!r} not in cohort columns: {list(obs.columns)}")
-
-    if model == "km":
-        summary, logrank_p = fit_kaplan_meier(obs, duration=duration, event=event, groups=groups)
-        events = int(np.nansum(_num(obs, event).to_numpy()))
-        meta: dict[str, object] = {"model": "km", "logrank_p": logrank_p, "events": events}
-        return summary, meta
-    if model == "cox":
-        if not covariates:
-            raise ValueError("cox requires covariates")
-        summary, n = fit_cox(
-            obs,
-            duration=duration,
-            event=event,
-            covariates=covariates,
-            numeric_features=numeric_features,
+    events = int(design["ev"].sum())
+    if events < _EVENTS_PER_TERM * len(terms):
+        notes.append(
+            f"Only {events} events for {len(terms)} coefficients (fewer than "
+            f"{_EVENTS_PER_TERM} per coefficient); the hazard ratios may be unstable."
         )
-        return summary, {"model": "cox", "n": n}
-    raise ValueError(f"unknown model {model!r}; use 'km' or 'cox'")
+    violated = [str(r["covariate"]) for r in rows if cast("float", r["ph_test_p"]) < 0.05]
+    if violated:
+        notes.append(
+            "The proportional-hazards test is significant (p < 0.05) for "
+            f"{', '.join(violated)}: the hazard ratio may change over time."
+        )
+    return CoxFit(
+        summary=pd.DataFrame(rows), n=len(design), events=events, terms=terms, notes=notes
+    )

@@ -1,4 +1,4 @@
-"""Tests for the survival tool (Kaplan-Meier + Cox)."""
+"""Cox proportional hazards through survival_analysis (lifelines)."""
 
 from __future__ import annotations
 
@@ -6,70 +6,102 @@ from pathlib import Path
 
 import numpy as np
 import pandas as pd
+import pytest
+from lifelines import CoxPHFitter
 
-from medmcp_cohort.tools.ingest import ingest_table
-from medmcp_cohort.tools.survival import survival
+from medmcp_stats.tools.survival import survival_analysis
 
 
-def _cohort(tmp_path: Path) -> str:
+def _table(tmp_path: Path) -> Path:
     rng = np.random.default_rng(13)
     n = 120
     high_risk = rng.integers(0, 2, n)
-    # higher-risk subjects fail sooner; everyone has an event indicator.
+    # Higher-risk subjects fail sooner.
     time = rng.exponential(np.where(high_risk == 1, 4.0, 10.0))
-    event = rng.integers(0, 2, n)
     frame = pd.DataFrame(
         {
-            "subject_id": range(1, n + 1),
             "time": time,
-            "event": event,
+            "status": rng.choice(["dead", "alive"], n, p=[0.7, 0.3]),
             "risk_group": np.where(high_risk == 1, "high", "low"),
-            "age": rng.integers(20, 60, n),
+            "age": rng.integers(20, 60, n).astype(float),
         }
     )
-    csv = tmp_path / "c.csv"
-    frame.to_csv(csv, index=False)
-    return ingest_table(csv, tmp_path / "w", index_col="subject_id")["anndata_path"]
+    frame.loc[0, "age"] = np.nan
+    path = tmp_path / "c.csv"
+    frame.to_csv(path, index=False)
+    return path
 
 
-def test_km_overall_reports_median(tmp_path: Path) -> None:
-    """Overall Kaplan-Meier reports a single group with a median survival."""
-    h5ad = _cohort(tmp_path)
-    result = survival(Path(h5ad), tmp_path / "out", duration="time", event="event", model="km")
-    assert result["model"] == "km"
-    assert len(result["summary"]) == 1
-    assert result["logrank_p"] is None
-    assert Path(result["summary_path"]).is_file()
-
-
-def test_km_grouped_runs_logrank(tmp_path: Path) -> None:
-    """Stratified KM yields per-group medians and a log-rank p-value."""
-    h5ad = _cohort(tmp_path)
-    result = survival(
-        Path(h5ad),
+def test_cox_hazard_ratios_match_lifelines(tmp_path: Path) -> None:
+    """Group and covariate hazard ratios equal lifelines on the hand-made design."""
+    path = _table(tmp_path)
+    res = survival_analysis(
+        path,
         tmp_path / "out",
         duration="time",
-        event="event",
-        model="km",
+        event="status",
+        event_values=["dead"],
         groups="risk_group",
+        covariates=["age"],
     )
-    groups = {str(row["group"]) for row in result["summary"]}
-    assert groups == {"high", "low"}
-    assert result["logrank_p"] is not None
+    cox = res["cox"]
+    assert cox is not None and cox["n"] == 119
+    frame = pd.read_csv(path).dropna()
+    design = pd.DataFrame(
+        {
+            "time": frame["time"],
+            "ev": (frame["status"] == "dead").astype(float),
+            "risk_group: low": (frame["risk_group"] == "low").astype(float),
+            "age": frame["age"],
+        }
+    )
+    ref = CoxPHFitter().fit(design, duration_col="time", event_col="ev").summary
+    terms = {str(t["covariate"]): t for t in cox["terms"]}  # type: ignore[union-attr]
+    assert set(terms) == {"risk_group: low", "age"}
+    hr = float(terms["risk_group: low"]["hazard_ratio"])  # type: ignore[arg-type]
+    assert hr == pytest.approx(ref.loc["risk_group: low", "exp(coef)"], abs=1e-3)
+    assert "ph_test_p" in terms["age"]
+    assert any("Reference level of risk_group: high" in n for n in res["notes"])
+    assert any("1 of 120 rows left out" in n for n in res["notes"])
+    written = pd.read_csv(str(res["cox_path"]))
+    assert {"covariate", "hazard_ratio", "ci_low", "ci_high", "p_value"} <= set(written.columns)
 
 
-def test_cox_reports_hazard_ratios(tmp_path: Path) -> None:
-    """Cox reports a hazard ratio per covariate."""
-    h5ad = _cohort(tmp_path)
-    result = survival(
-        Path(h5ad),
+def test_cox_unadjusted_group_hazard_ratio(tmp_path: Path) -> None:
+    """cox=True without covariates gives the hazard ratio of the group alone."""
+    res = survival_analysis(
+        _table(tmp_path),
         tmp_path / "out",
         duration="time",
-        event="event",
-        model="cox",
-        covariates=["age", "risk_group"],
+        event="status",
+        event_values=["dead"],
+        groups="risk_group",
+        cox=True,
     )
-    assert result["model"] == "cox"
-    covariates = {str(row["covariate"]) for row in result["summary"]}
-    assert "age" in covariates
-    assert all("hazard_ratio" in row for row in result["summary"])
+    assert res["cox"] is not None
+    assert res["logrank_p"] is not None  # Kaplan-Meier still reported
+
+
+def test_no_cox_unless_asked(tmp_path: Path) -> None:
+    """Kaplan-Meier alone by default."""
+    res = survival_analysis(
+        _table(tmp_path),
+        tmp_path / "out",
+        duration="time",
+        event="status",
+        event_values=["dead"],
+    )
+    assert res["cox"] is None and res["cox_path"] is None
+
+
+def test_cox_needs_a_term(tmp_path: Path) -> None:
+    """A Cox model with neither group nor covariate is refused."""
+    with pytest.raises(ValueError, match="group column or at least one covariate"):
+        survival_analysis(
+            _table(tmp_path),
+            tmp_path / "out",
+            duration="time",
+            event="status",
+            event_values=["dead"],
+            cox=True,
+        )

@@ -1,82 +1,118 @@
-"""Tool: publication-style cohort summary (Table 1)."""
+"""Tool: publication-style Table 1 from a table."""
 
 from __future__ import annotations
 
 from pathlib import Path
 from typing import TypedDict
 
+from medmcp_stats.engine.data import output_file
+from medmcp_stats.engine.table_one import table_one as build_table_one
+from medmcp_stats.tools._common import PRIVACY, TABLE_NOTES_RULE, load, table_notes
 
-class SummaryResult(TypedDict):
-    """Result of building a Table 1.
+
+class TableOneResult(TypedDict):
+    """A Table 1.
 
     Attributes:
-        csv_path: Absolute path to the Table 1 as CSV.
-        markdown_path: Absolute path to the Table 1 as Markdown.
-        n_subjects: Number of observations summarised.
-        groupby: The stratifying variable, if any.
-        preview: The rendered Table 1 as text (for display).
+        n: Rows summarised (after filtering).
+        groupby: The stratifying column, if any.
+        groups: Group label -> n (empty without ``groupby``).
+        columns: The variables in the table.
+        categorical: Variables given as n (%).
+        nonnormal: Variables given as median [Q1,Q3].
+        table: The Table 1 as Markdown.
+        csv_path: The Table 1 as CSV.
+        markdown_path: The Table 1 as Markdown file.
+        notes: Columns left out and rows without a group.
+        table_notes: How the table was read.
         _render: Mandatory display instructions for this result.
     """
 
+    n: int
+    groupby: str | None
+    groups: dict[str, int]
+    columns: list[str]
+    categorical: list[str]
+    nonnormal: list[str]
+    table: str
     csv_path: str
     markdown_path: str
-    n_subjects: int
-    groupby: str | None
-    preview: str
+    notes: list[str]
+    table_notes: list[str]
     _render: str
 
 
-def summarize_cohort(
-    cohort_path: Path,
+def table_one(
+    table_path: Path,
     output_dir: Path,
     groupby: str | None = None,
     columns: list[str] | None = None,
-) -> SummaryResult:
-    """Build a Table 1 (summary statistics) for the cohort, optionally by group.
+    categorical: list[str] | None = None,
+    nonnormal: list[str] | None = None,
+    where: list[str] | None = None,
+    sheet: str | None = None,
+    filename: str | None = None,
+) -> TableOneResult:
+    """Build a Table 1 (patient characteristics) from a table, optionally by group.
+
+    Use this for "Table 1", "baseline characteristics", "demographics by group".
+    Numeric variables are given as mean (SD), or median [Q1,Q3] for the ones named
+    in ``nonnormal`` (skewed or ordinal, e.g. EDSS); categorical ones as n (%),
+    with the missing count per variable. With ``groupby`` the table gets a column
+    per group, a p-value per variable and the test tableone used (Welch's t-test
+    or ANOVA, Kruskal-Wallis for ``nonnormal``, chi-square or Fisher's exact).
+    Computed by tableone. Works on any CSV/TSV/Excel table, e.g. the
+    ``clinical_path`` that medmcp-cohort's ``export_cohort`` writes.
 
     Args:
-        cohort_path: Absolute path to the cohort ``.h5ad``.
-        output_dir: Workspace directory for the outputs. Writing outside it is not
-            permitted.
-        groupby: Optional variable to stratify by (adds per-group columns and a
-            p-value). For ordinal/skewed variables, the p-value uses tableone's
-            non-parametric option where appropriate.
-        columns: Variables to summarise (default: numeric features + low-cardinality
-            categoricals).
+        table_path: Absolute path to the table.
+        output_dir: Workspace directory for the CSV and Markdown.
+        groupby: Column to stratify by (e.g. ``sex``, ``treatment``).
+        columns: Variables to include (default: numeric columns and categorical
+            columns with at most 20 levels, without identifier columns).
+        categorical: Columns to count as n (%) although numeric (e.g. a 0/1 code).
+        nonnormal: Numeric columns to give as median [Q1,Q3] and test with
+            Kruskal-Wallis.
+        where: Row filters, e.g. ``["age >= 18"]``.
+        sheet: Excel sheet name.
+        filename: Output file stem (default ``table1`` or ``table1_by_<group>``).
 
     Returns:
-        A :class:`SummaryResult` with the table written as CSV and Markdown.
+        A :class:`TableOneResult`.
     """
-    # Imported here, not at module scope: this pulls in ehrapy/anndata/pandas, and
-    # importing it eagerly makes every stack-discovery handshake pay the full cost.
-    from medmcp_cohort.engine import cohort_table_one, load_anndata
-
-    adata = load_anndata(cohort_path)
-    table = cohort_table_one(adata, columns=columns, groupby=groupby)
-    rendered = table.tableone
-
-    out = Path(output_dir)
-    out.mkdir(parents=True, exist_ok=True)
-    csv_path = out / "table1.csv"
-    markdown_path = out / "table1.md"
+    frame = load(table_path, sheet, where)
+    fit = build_table_one(
+        frame, columns=columns, groupby=groupby, categorical=categorical, nonnormal=nonnormal
+    )
+    rendered = fit.table.tableone
+    stem = output_file(
+        output_dir, filename, "table1" + (f"_by_{fit.groupby}" if fit.groupby else ""), ""
+    )
+    csv_path = stem.with_suffix(".csv")
+    markdown_path = stem.with_suffix(".md")
     rendered.to_csv(csv_path)
-    markdown_path.write_text(rendered.to_markdown())
-
-    return SummaryResult(
+    markdown = str(fit.table.tabulate(tablefmt="github"))
+    markdown_path.write_text(markdown + "\n")
+    return TableOneResult(
+        n=fit.n,
+        groupby=fit.groupby,
+        groups=fit.group_sizes,
+        columns=fit.columns,
+        categorical=fit.categorical,
+        nonnormal=fit.nonnormal,
+        table=markdown,
         csv_path=str(csv_path),
         markdown_path=str(markdown_path),
-        n_subjects=int(adata.n_obs),
-        groupby=groupby,
-        preview=str(table),
+        notes=fit.notes,
+        table_notes=table_notes(frame),
         _render=(
             "DISPLAY RULES — follow exactly:\n"
-            "Show the preview (the Table 1). Mention n_subjects and, if grouped, the "
-            "grouping variable.\n"
-            "If a p-value column is present, remind the user it is unadjusted for "
-            "multiple comparisons and that group tests assume the chosen variable types.\n"
-            "Report only aggregate statistics — never row-level subject values.\n"
-            "NEXT ACTION: propose an association or, if grouped, comparing the groups: "
-            "export_cohort (no scans_dir), then medmcp-stats correlate or compare_groups "
-            "on its clinical_path."
+            "Show the table as given (Markdown). Say n and, if grouped, the groups with "
+            "their n. Relay every note. If there is a P-Value column: the p-values are "
+            "unadjusted, one test per row, and mean (SD) rows are tested as if normal; "
+            "offer nonnormal for skewed or ordinal variables (median [Q1,Q3], "
+            "Kruskal-Wallis).\n" + PRIVACY + "\n" + TABLE_NOTES_RULE + "\n"
+            "NEXT ACTION: offer a comparison of a key variable between the groups "
+            "(compare_groups) or a model adjusting for the others (regress)."
         ),
     )

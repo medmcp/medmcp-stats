@@ -128,11 +128,13 @@ def survival_data(
     event_values: list[str] | None = None,
     censor_duration: str | None = None,
     groups: str | None = None,
+    covariates: list[str] | None = None,
 ) -> tuple[pd.DataFrame, list[str]]:
     """Rows as ``dur``, ``ev`` (and ``grp``); rows without a usable time are left out.
 
     For a censored row (no event), ``censor_duration`` is used when it has a value,
-    else ``duration``.
+    else ``duration``. Covariates (for a Cox model) are carried along under their
+    column names; a missing covariate does not drop the row here.
     """
     dur_col = resolve_column(frame, duration)
     ev_col = resolve_column(frame, event)
@@ -158,8 +160,13 @@ def survival_data(
         data["grp"] = pd.Series(
             [_text(v) for v in cast("pd.Series", frame[grp_col]).tolist()], index=frame.index
         )
+    for name in covariates or []:
+        column = resolve_column(frame, name)
+        if column in ("dur", "ev", "grp"):
+            raise ValueError(f"rename the column {column!r}; the name is used internally")
+        data[column] = frame[column]
     before = len(data)
-    data = data.dropna()
+    data = data.dropna(subset=[c for c in ("dur", "ev", "grp") if c in data])
     negative = int((data["dur"] < 0).sum())
     data = cast("pd.DataFrame", data[data["dur"] >= 0])
     left_out = before - len(data)
