@@ -43,6 +43,10 @@ compatibility: Requires the medmcp-stats MCP server (console script medmcp-stats
   post-hoc p-values from `compare_groups`.
 - "Forest plot of the model" → `forest_plot` on a results table (estimates + CIs). It
   draws, it does not fit: run the regression or Cox model first.
+- "How many patients do I need?" / "What power do 40 per group give?" →
+  `power_analysis`, with the effect from the literature, a pilot or the minimal
+  clinically important difference. Refuse "observed power" of a finished study
+  from its own effect; offer the effect's confidence interval instead.
 
 ## Data layouts
 

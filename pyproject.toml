@@ -98,9 +98,9 @@ select = [
 ]
 
 ignore = ["D100", "D104"]
-# Figure text and captions use proper typography: ρ/τ/χ for statistics, × and the
+# Figure text and captions use proper typography: ρ/τ/χ/α for statistics, × and the
 # minus sign in labels.
-allowed-confusables = ["×", "−", "ρ", "τ", "χ"]
+allowed-confusables = ["×", "−", "ρ", "τ", "χ", "α"]
 
 [tool.ruff.lint.pydocstyle]
 convention = "google"

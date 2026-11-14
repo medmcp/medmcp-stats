@@ -9,6 +9,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `power_analysis`: sample size for a target power, or the power of a planned
+  sample size, for a two-sample or paired t-test, a one-way ANOVA, two proportions
+  (statsmodels `TTestIndPower`, `TTestPower`, `FTestAnovaPower`, `NormalIndPower`
+  with `proportion_effectsize`) and a correlation (pingouin `power_corr`); the
+  solved n is rounded up and the power reached with it reported, with a sentence
+  for the protocol and an optional power curve. Every result warns against
+  "observed" post-hoc power.
 - `adjust_pvalues`: correct one family of p-values (Benjamini-Hochberg default,
   Benjamini-Yekutieli, Holm, Bonferroni) with statsmodels `multipletests`, from a
   results-table column or a list; reports how many tests survive and writes the
