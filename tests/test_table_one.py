@@ -57,3 +57,20 @@ def test_table_one_refuses_cohort_file(tmp_path: Path) -> None:
     """A medmcp-cohort .h5ad is pointed to export_cohort instead of a cryptic error."""
     with pytest.raises(ValueError, match="export_cohort"):
         table_one(tmp_path / "cohort.h5ad", tmp_path / "out")
+
+
+def test_table_one_names_unknown_categories(tmp_path: Path) -> None:
+    """'Not Reported' stays a category, and a note says so and how to drop it."""
+    frame = pd.DataFrame(
+        {
+            "race": ["White"] * 20 + ["Black"] * 8 + ["Not Reported"] * 4,
+            "sex": ["F", "M"] * 16,
+            "age": np.arange(32) + 40,
+        }
+    )
+    path = tmp_path / "t.csv"
+    frame.to_csv(path, index=False)
+    result = table_one(path, tmp_path / "out", groupby="sex")
+    note = next(n for n in result["notes"] if "Not Reported" in n)
+    assert "part of its test" in note and "race != Not Reported" in note
+    assert "Not Reported" in result["table"]
