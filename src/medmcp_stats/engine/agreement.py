@@ -38,6 +38,7 @@ import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
 import pingouin as pg
+from matplotlib.axes import Axes
 from matplotlib.patches import Rectangle
 from scipy.stats import bootstrap, shapiro
 from sklearn.metrics import cohen_kappa_score
@@ -325,6 +326,64 @@ def _band(patch: object) -> tuple[float, float]:
     return (y0, y0 + float(patch.get_height()))
 
 
+@dataclass
+class Limits:
+    """Bias and 95% limits of agreement with their 95% CIs (pingouin)."""
+
+    bias: float
+    bias_ci: tuple[float, float]
+    loa_lower: float
+    loa_lower_ci: tuple[float, float]
+    loa_upper: float
+    loa_upper_ci: tuple[float, float]
+
+
+def draw_blandaltman(
+    ax: Axes, a: pd.Series, b: pd.Series, *, percentage: bool = False, **scatter: Any
+) -> Limits:
+    """Draw ``pingouin.plot_blandaltman`` on *ax* and read its numbers from the drawing.
+
+    ``pingouin.plot_blandaltman`` (0.7) returns only the axes; it draws, in this
+    order, the zero line, the bias, the upper and the lower limit as horizontal
+    lines, then the 95% CI bands of bias, upper and lower limit. Any other layout
+    (a changed pingouin) raises instead of guessing. *ax* must be empty.
+    """
+    pg.plot_blandaltman(
+        a,
+        b,
+        agreement=1.96,
+        confidence=0.95,
+        annotate=False,
+        percentage=percentage,
+        ax=ax,
+        **scatter,
+    )
+    ys = [float(cast("Any", line.get_ydata())[0]) for line in ax.get_lines()]
+    patches = list(ax.patches)
+    if len(ys) != 4 or ys[0] != 0.0 or len(patches) != 3:
+        raise RuntimeError(
+            "pingouin.plot_blandaltman drew an unexpected layout; its numbers cannot be read"
+        )
+    bias_ci, upper_ci, lower_ci = (_band(p) for p in patches)
+    return Limits(
+        bias=ys[1],
+        bias_ci=bias_ci,
+        loa_lower=ys[3],
+        loa_lower_ci=lower_ci,
+        loa_upper=ys[2],
+        loa_upper_ci=upper_ci,
+    )
+
+
+def limits_of_agreement(a: pd.Series, b: pd.Series, *, percentage: bool = False) -> Limits:
+    """Bias and limits from pingouin, drawn on a scratch figure that is discarded."""
+    fig, ax = plt.subplots()
+    try:
+        return draw_blandaltman(ax, a, b, percentage=percentage)
+    finally:
+        plt.close(fig)
+
+
 def bland_altman(
     a: pd.Series,
     b: pd.Series,
@@ -333,40 +392,27 @@ def bland_altman(
     percentage: bool = False,
     title: str | None = None,
 ) -> BlandAltman:
-    """Draw the Bland-Altman plot with pingouin and read its numbers from the drawing.
-
-    ``pingouin.plot_blandaltman`` (0.7) returns only the axes; it draws, in this
-    order, the zero line, the bias, the upper and the lower limit as horizontal
-    lines, then the 95% CI bands of bias, upper and lower limit. Any other layout
-    (a changed pingouin) raises instead of guessing.
-    """
+    """The Bland-Altman figure from pingouin, its numbers, and the normality check."""
     style = Style(width="single", height_mm=80.0)
     with figure_context(style):
         fig, ax = plt.subplots(figsize=style.size_inches())
-        pg.plot_blandaltman(
-            a,
-            b,
-            agreement=1.96,
-            confidence=0.95,
-            annotate=False,
-            percentage=percentage,
-            ax=ax,
-            color=OKABE_ITO[0],
-            s=12,
-            alpha=0.85,
-            linewidth=0,
-            zorder=3,
-        )
-        lines = ax.get_lines()
-        patches = list(ax.patches)
-        ys = [float(cast("Any", line.get_ydata())[0]) for line in lines]
-        if len(ys) != 4 or ys[0] != 0.0 or len(patches) != 3:
-            plt.close(fig)
-            raise RuntimeError(
-                "pingouin.plot_blandaltman drew an unexpected layout; its numbers cannot be read"
+        try:
+            lim = draw_blandaltman(
+                ax,
+                a,
+                b,
+                percentage=percentage,
+                color=OKABE_ITO[0],
+                s=12,
+                alpha=0.85,
+                linewidth=0,
+                zorder=3,
             )
-        bias, upper, lower = ys[1], ys[2], ys[3]
-        bias_ci, upper_ci, lower_ci = (_band(p) for p in patches)
+        except RuntimeError:
+            plt.close(fig)
+            raise
+        bias, upper, lower = lim.bias, lim.loa_upper, lim.loa_lower
+        bias_ci, upper_ci, lower_ci = lim.bias_ci, lim.loa_upper_ci, lim.loa_lower_ci
         for value, label in ((bias, "Bias"), (upper, "+1.96 SD"), (lower, "−1.96 SD")):
             ax.annotate(
                 f"{label}: {value:.3g}",

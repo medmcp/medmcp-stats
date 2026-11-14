@@ -103,3 +103,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - The image installs Liberation fonts, metrically compatible with Arial and Times.
   - Skill `statistical-analysis`.
 - Licensed GPL-3.0-or-later, because the tests build on pingouin (GPL-3.0).
+
+### Fixed
+
+- `make_figure` Bland-Altman: the bias and 95% limits of agreement now come from
+  `pingouin.plot_blandaltman` (the same helper as `agreement`) and the SD of the
+  differences from `scipy.stats.tstd`, instead of being computed by hand as
+  mean ± 1.96·SD. The numbers are unchanged; the result fields and figure style
+  stay as they were.

@@ -711,9 +711,13 @@ def _draw_bland_altman(
     b = p.data[b_col].to_numpy(dtype=float)
     mean = (a + b) / 2
     diff = a - b
-    bias = float(diff.mean())
-    sd = float(diff.std(ddof=1))
-    lo, hi = bias - 1.96 * sd, bias + 1.96 * sd
+    # Bias and limits from pingouin (via the agreement engine), the SD from scipy;
+    # imported here because the agreement engine imports this module indirectly.
+    from medmcp_stats.engine.agreement import limits_of_agreement
+
+    lim = limits_of_agreement(pd.Series(a), pd.Series(b))
+    bias, lo, hi = lim.bias, lim.loa_lower, lim.loa_upper
+    sd = float(stats.tstd(diff))
     if p.hue and p.hue_order:
         palette = color_map(style, p.hue_order)
         for level in p.hue_order:
