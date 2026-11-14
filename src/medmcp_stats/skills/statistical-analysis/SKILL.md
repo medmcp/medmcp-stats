@@ -5,7 +5,8 @@ description: >
   describe the data and its missingness, Table 1, compare groups, correlate,
   regression (linear, logistic, ordinal, mixed), survival (Kaplan-Meier, Cox),
   imputation, multiple-testing correction, forest plots, sample size, diagnostic
-  accuracy (sensitivity, specificity, ROC/AUC), and journal-quality figures that
+  accuracy (sensitivity, specificity, ROC/AUC), inter-reader agreement (kappa,
+  Bland-Altman), and journal-quality figures that
   can be restyled. Use for any test, model, table or figure; selecting and
   assembling the data is medmcp-cohort's job.
 license: GPL-3.0-or-later
@@ -86,6 +87,17 @@ compatibility: Requires the medmcp-stats MCP server (console script medmcp-stats
   "optimal" cut-off on the same data. PPV and NPV depend on prevalence. Pass the
   patient id when patients contribute several rows. DeLong (comparing two AUCs) is
   not available; say so rather than improvising it.
+- "How well do the readers agree?" / "inter-observer (or intra-observer) agreement" /
+  "does the automatic volume agree with the manual one?" → `agreement`. Choose
+  `scale`: `nominal` (unordered labels), `ordinal` (grades such as Pfirrmann or
+  Fazekas: weighted kappa, quadratic unless the protocol says linear; text grades
+  need `order`, lowest first) or `continuous` (volumes, diameters: Bland-Altman,
+  two methods only). Two raters get Cohen's kappa, three or more Fleiss' kappa.
+  Intra-rater repeatability is the same call with the two sessions as raters. Always
+  give the statistic with its weighting and CI; a Landis & Koch band only next to
+  the number and named as a convention. Whether Bland-Altman limits are acceptable
+  is the user's clinical call. The ICC is not offered yet, and Lin's CCC and
+  Krippendorff's alpha are not available; say so rather than improvising them.
 
 ## Data layouts
 

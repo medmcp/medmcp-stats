@@ -21,6 +21,7 @@ EXPECTED_TOOLS = {
     "forest_plot",
     "power_analysis",
     "diagnostic_performance",
+    "agreement",
 }
 
 

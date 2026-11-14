@@ -66,6 +66,7 @@ series, which patients, merging imaging biomarkers onto the clinical table — i
 | `forest_plot` | Forest plot drawn from the estimates and CIs already in a results table (regression CSV, Cox summary); null line at 0, or at 1 on a log axis for ratios. Computes nothing. | results table, estimate / CI / label columns (found by usual names) | `forest_*.{png,svg,pdf}`, caption |
 | `power_analysis` | Sample size for a target power, or power for a planned n: two-sample t, paired t, one-way ANOVA, two proportions (statsmodels), correlation (pingouin). Refuses to serve as "observed power" for a finished study. | design, standardised effect size given directly (Cohen's d, d_z, f, r) or two proportions, power or n, alpha | n per group and total, reached power, protocol sentence, optional power curve |
 | `diagnostic_performance` | Accuracy against a reference standard: confusion matrix, sensitivity, specificity, PPV, NPV, accuracy with Wilson CIs (scikit-learn, statsmodels); ROC + AUC with a seeded BCa bootstrap CI (patient-level with an id column; scipy); calibration curve + Brier score and decision curve (scikit-learn, dcurves) for predicted probabilities. Thresholds must be pre-specified; no DeLong. | table, reference column, binary prediction or score (+ threshold), id column | metrics + CIs, AUC + CI, `*_roc`, `*_calibration`, `*_decision_curve` figures, CSVs |
+| `agreement` | Inter-/intra-reader or method agreement. Categorical: Cohen's kappa for two raters (unweighted; ordinal grades also linear and quadratic, the pre-specified weighting first; scikit-learn) with asymptotic 95% CI and p (statsmodels), Fleiss' kappa for three or more (statsmodels, BCa bootstrap CI via scipy), percent agreement as a count with Wilson CI; Landis & Koch bands labelled as a convention. Continuous: Bland-Altman bias and 95% limits of agreement with their CIs and the plot (pingouin). No ICC yet; no Lin's CCC or Krippendorff's alpha. | table (raters as columns, or long: value + rater + subject), scale, order, weighting | kappa + CI, percent agreement, crosstab, bias + limits + CIs, `*_bland_altman.{png,svg,pdf}`, CSVs |
 
 ### Typical workflow
 
@@ -89,10 +90,10 @@ Python libraries from PyPI, each under its own licence:
 |---|---|---|
 | [pandas](https://pandas.pydata.org) | all tools (tables) | BSD-3-Clause |
 | [SciPy](https://scipy.org) | tests, normality checks | BSD-3-Clause |
-| [pingouin](https://pingouin-stats.org) | t-tests, ANOVAs, post-hoc tests, effect sizes, correlations | GPL-3.0 |
+| [pingouin](https://pingouin-stats.org) | t-tests, ANOVAs, post-hoc tests, effect sizes, correlations, Bland-Altman limits of agreement | GPL-3.0 |
 | [scikit-posthocs](https://github.com/maximtrp/scikit-posthocs) | Dunn's test | MIT |
-| [statsmodels](https://www.statsmodels.org) | regression (OLS, logistic, ordinal, mixed), multiple-comparison correction, odds ratios, power, Wilson intervals | BSD-3-Clause |
-| [scikit-learn](https://scikit-learn.org) | confusion matrix, ROC/AUC, calibration, Brier score, imputation | BSD-3-Clause |
+| [statsmodels](https://www.statsmodels.org) | regression (OLS, logistic, ordinal, mixed), multiple-comparison correction, odds ratios, power, Wilson intervals, Cohen's kappa CI, Fleiss' kappa | BSD-3-Clause |
+| [scikit-learn](https://scikit-learn.org) | confusion matrix, ROC/AUC, calibration, Brier score, imputation, Cohen's kappa | BSD-3-Clause |
 | [lifelines](https://lifelines.readthedocs.io) | Kaplan-Meier, log-rank, Cox proportional hazards | MIT |
 | [tableone](https://github.com/tompollard/tableone) | Table 1 | MIT |
 | [dcurves](https://github.com/ddsjoberg/dcurves) | decision curve analysis | Apache-2.0 |
