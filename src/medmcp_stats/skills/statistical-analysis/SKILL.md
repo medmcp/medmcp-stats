@@ -1,14 +1,17 @@
 ---
 name: statistical-analysis
 description: >
-  Every statistic, table and figure from a clinical table (CSV, TSV, Excel):
+  Every statistic, table and figure, from a clinical table (CSV, TSV, Excel) or
+  from numbers typed in the chat (p-values a reviewer wants corrected,
+  proportions or an effect size for a sample size):
   describe the data and its missingness, Table 1, compare groups, correlate,
   regression (linear, logistic, ordinal, mixed), survival (Kaplan-Meier, Cox),
   imputation, multiple-testing correction, forest plots, sample size, diagnostic
   accuracy (sensitivity, specificity, ROC/AUC), inter-reader agreement (kappa,
   Bland-Altman), and journal-quality figures that
-  can be restyled. Use for any test, model, table or figure; selecting and
-  assembling the data is medmcp-cohort's job.
+  can be restyled. Use for any test, model, table or figure, and never work out
+  a statistic in the answer yourself; selecting and assembling the data is
+  medmcp-cohort's job.
 license: GPL-3.0-or-later
 compatibility: Requires the medmcp-stats MCP server (console script medmcp-stats).
 ---
@@ -27,6 +30,17 @@ compatibility: Requires the medmcp-stats MCP server (console script medmcp-stats
   user already has needs no cohort step at all. These tools do not read `.h5ad`.
 
 ## Workflow
+
+**Never compute a statistic, p-value adjustment, sample size or CI in the answer.**
+Even when the numbers are in the user's message (e.g. ten p-values to correct),
+call the tool (`adjust_pvalues(p_values=[...], labels=[...])`,
+`power_analysis(...)`) and report its result. A table worked out by hand in the
+reply is not acceptable, however simple the arithmetic.
+
+**Where results go:** pass `output_dir` = the folder the user named, or a new
+results folder outside the data (e.g. `<workspace>/results/<topic>`). Never write
+into a dataset folder (next to the table, inside `imagesTr/`, a BIDS tree): those
+stay as they were downloaded.
 
 1. **Find the table and its columns.** Call `describe_table` on a table you have not
    seen yet. Use the exact column names it reports in every later call; never guess
