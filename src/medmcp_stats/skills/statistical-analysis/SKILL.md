@@ -4,11 +4,12 @@ description: >
   Every statistic, table and figure, from a clinical table (CSV, TSV, Excel) or
   from numbers typed in the chat (p-values a reviewer wants corrected,
   proportions or an effect size for a sample size):
-  describe the data and its missingness, Table 1, compare groups, correlate,
+  describe the data and its missingness, frequencies (value counts, top N),
+  Table 1, compare groups, correlate,
   regression (linear, logistic, ordinal, mixed), survival (Kaplan-Meier, Cox),
   imputation, multiple-testing correction, forest plots, sample size, diagnostic
   accuracy (sensitivity, specificity, ROC/AUC), inter-reader agreement (kappa,
-  Bland-Altman), and journal-quality figures that
+  Bland-Altman, ICC), and journal-quality figures that
   can be restyled. Use for any test, model, table or figure, and never work out
   a statistic in the answer yourself; selecting and assembling the data is
   medmcp-cohort's job.
@@ -37,6 +38,12 @@ call the tool (`adjust_pvalues(p_values=[...], labels=[...])`,
 `power_analysis(...)`) and report its result. A table worked out by hand in the
 reply is not acceptable, however simple the arithmetic.
 
+**Plans name a tool for every count and test.** Counting categories ("the five
+most common tumour types", "patients per site") is `frequencies`; a test is
+`compare_groups`, `contingency_test` and the rest. A plan never contains a bash or
+python step (`sort | uniq -c`, `awk`, pandas one-liners) for something a tool here
+does.
+
 **Where results go:** pass `output_dir` = the folder the user named, or a new
 results folder outside the data (e.g. `<workspace>/results/<topic>`). Never write
 into a dataset folder (next to the table, inside `imagesTr/`, a BIDS tree): those
@@ -51,10 +58,23 @@ stay as they were downloaded.
    measurements are paired (same patients at two timepoints), and any subset (e.g.
    "only RRMS" → `where=["subtype == RRMS"]`). Ask at most one question.
 3. **Test or model.**
+   - "How many per category" / "most common" / value counts → `frequencies`
+     (`top=5` for the five most frequent, `groupby` for counts within groups).
    - "Table 1" / baseline characteristics → `table_one` (`groupby` for a column per
-     group; skewed or ordinal variables in `nonnormal`).
+     group; skewed or ordinal variables in `nonnormal`). Say how 'Not Reported' /
+     'Unknown' categories were treated: `table_one` and `frequencies` keep them as a
+     category of their own (shown and, by group, part of the test), not as missing;
+     relay the note, and offer to leave them out with `where` if the user prefers.
    - Two or more groups → `compare_groups` (use `method="auto"` unless the user
-     names a test). Two numeric variables → `correlate`. Two categorical
+     names a test). "Do men and women differ in age?" is a `compare_groups` call
+     even when Table 1 already shows a p-value: report the size of the difference
+     (mean difference with its 95% CI in the variable's unit, or the medians), the
+     effect size by name (Cohen's d, rank-biserial r) and what the magnitude means,
+     not just p. With large samples a tiny difference is significant: call a
+     difference of about one year of age (d ≈ 0.1) negligible, and leave clinical
+     relevance to the user. When the groups differ in composition (sex-specific
+     tumours such as breast, ovarian or prostate cancer; different sites or disease
+     mixes), say the comparison may be confounded and offer `regress` to adjust. Two numeric variables → `correlate`. Two categorical
      variables → `contingency_test`. If the user asks which test fits, call
      `check_assumptions` first.
    - Adjusting for confounders → `regress`: `ols` for a continuous outcome,
@@ -110,8 +130,18 @@ stay as they were downloaded.
   Intra-rater repeatability is the same call with the two sessions as raters. Always
   give the statistic with its weighting and CI; a Landis & Koch band only next to
   the number and named as a convention. Whether Bland-Altman limits are acceptable
-  is the user's clinical call. The ICC is not offered yet, and Lin's CCC and
-  Krippendorff's alpha are not available; say so rather than improvising them.
+  is the user's clinical call. Lin's CCC and Krippendorff's alpha are not
+  available; say so rather than improvising them.
+- "ICC" / "inter-rater reliability of the volumes" / "test-retest reliability" /
+  three or more raters on a continuous scale → `intraclass_correlation` (wide
+  `raters=[...]` or long `value`, `rater_column`, `subject`). Set `design` from the
+  study, asking if unclear: `random_raters` (raters stand for other raters;
+  ICC(A,1) = ICC(2,1)), `fixed_raters` (only these raters; ICC(C,1) = ICC(3,1)),
+  `repeated_sessions` (intra-rater or test-retest; ICC(A,1)), `different_raters`
+  (each subject rated by others; ICC(1,1)); `mean_of_raters=True` when the mean of
+  the raters is what will be used. Lead with the recommended form named with model,
+  definition and unit, and its CI; never pick the form after seeing the values. Koo &
+  Li (2016) bands only next to the number, for the CI as well as the estimate.
 
 ## Data layouts
 
@@ -123,7 +153,8 @@ stay as they were downloaded.
 ## Gotchas
 
 - **Never write your own analysis code with bash or python** when a tool here
-  covers it; the tools record the test, correction and n for the paper.
+  covers it, counting included (`frequencies`); the tools record the test,
+  correction and n for the paper.
 - **Paired data must be analysed as paired.** Same patients measured twice is not
   two independent groups.
 - **Ordinal scores** (EDSS, mRS, Likert): prefer non-parametric tests and
