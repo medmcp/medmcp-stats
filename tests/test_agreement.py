@@ -217,3 +217,27 @@ def test_where_filters_rows(tmp_path: Path) -> None:
     assert res["primary"]["estimate"] == pytest.approx(
         cohen_kappa_score(sub["reader_a"], sub["reader_c"], weights="quadratic"), abs=1e-4
     )
+
+
+def test_make_figure_bland_altman_equals_agreement(ms_table: Path, tmp_path: Path) -> None:
+    """make_figure's bias and limits are the agreement tool's numbers on the same data."""
+    from medmcp_stats.engine.plots import PlotSpec, render
+
+    rendered = render(
+        PlotSpec(str(ms_table), "bland_altman", y=["nfl_baseline", "nfl_month12"]),
+        tmp_path / "fig",
+    )
+    note = next(n for n in rendered.notes if n.startswith("Bland-Altman: "))
+    shown = {
+        k: float(v)
+        for k, v in (kv.split(" = ") for kv in note.removeprefix("Bland-Altman: ").split(", "))
+    }
+    res = agreement(
+        ms_table, tmp_path / "agr", "continuous", raters=["nfl_baseline", "nfl_month12"]
+    )
+    ba = res["bland_altman"]
+    assert ba is not None
+    assert shown["bias"] == pytest.approx(ba["bias"], rel=1e-3)
+    assert shown["loa_lower"] == pytest.approx(ba["loa_lower"], rel=1e-3)
+    assert shown["loa_upper"] == pytest.approx(ba["loa_upper"], rel=1e-3)
+    assert set(shown) == {"bias", "sd_difference", "loa_lower", "loa_upper"}
