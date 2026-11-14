@@ -226,8 +226,8 @@ def _t_ci(values: Sequence[float]) -> tuple[float, float]:
     m = float(arr.mean())
     if arr.size < 2:
         return m, m
-    half = float(stats.t.ppf(0.975, arr.size - 1) * stats.sem(arr))
-    return m - half, m + half
+    low, high = stats.t.interval(0.95, arr.size - 1, loc=m, scale=stats.sem(arr))
+    return float(low), float(high)
 
 
 def _errorbar(error: ErrorBar) -> Any:
