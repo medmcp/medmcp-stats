@@ -4,8 +4,9 @@ description: >
   Analyse a clinical table (CSV, TSV, Excel) and produce publication-ready results:
   describe the data, check test assumptions, compare groups or correlate variables,
   and draw journal-quality figures that can be restyled. Use when someone asks to
-  compare groups, test a difference or association, or make a plot or figure from
-  tabular data.
+  compare groups, test a difference or association, make a plot or figure from
+  tabular data, correct p-values for multiple testing, draw a forest plot, plan a
+  sample size, or assess diagnostic accuracy (sensitivity, specificity, ROC/AUC).
 license: GPL-3.0-or-later
 compatibility: Requires the medmcp-stats MCP server (console script medmcp-stats).
 ---
@@ -47,6 +48,13 @@ compatibility: Requires the medmcp-stats MCP server (console script medmcp-stats
   `power_analysis`, with the effect from the literature, a pilot or the minimal
   clinically important difference. Refuse "observed power" of a finished study
   from its own effect; offer the effect's confidence interval instead.
+- "Sensitivity / specificity / ROC / AUC / is the model calibrated?" →
+  `diagnostic_performance` against the reference-standard column. A score needs a
+  threshold fixed beforehand (literature, guideline, development set) for
+  sensitivity and the rest; without one report the AUC only, and never search for an
+  "optimal" cut-off on the same data. PPV and NPV depend on prevalence. Pass the
+  patient id when patients contribute several rows. DeLong (comparing two AUCs) is
+  not available; say so rather than improvising it.
 
 ## Data layouts
 

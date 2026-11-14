@@ -15,6 +15,7 @@ from medmcp_stats.tools.analysis import (
     correlate,
     describe_table,
 )
+from medmcp_stats.tools.diagnostic import diagnostic_performance
 from medmcp_stats.tools.figures import make_figure, restyle_figure
 from medmcp_stats.tools.power import power_analysis
 from medmcp_stats.tools.reporting import adjust_pvalues, forest_plot
@@ -33,6 +34,7 @@ mcp.add_tool(survival_analysis)
 mcp.add_tool(adjust_pvalues)
 mcp.add_tool(forest_plot)
 mcp.add_tool(power_analysis)
+mcp.add_tool(diagnostic_performance)
 
 
 def server_config() -> dict[str, object]:

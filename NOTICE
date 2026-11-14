@@ -12,13 +12,14 @@ Bundled third-party tools and model weights
 This stack bundles no third-party models or weights. Its container image
 installs the following libraries and fonts, each under its own license:
 
-  - pingouin (compare_groups, check_assumptions, correlate) — t-tests, ANOVAs,
-    post-hoc tests, effect sizes and correlations.
+  - pingouin (compare_groups, check_assumptions, correlate, power_analysis) —
+    t-tests, ANOVAs, post-hoc tests, effect sizes, correlations, correlation power.
     GPL-3.0. https://pingouin-stats.org
     Cite: Vallat R., "Pingouin: statistics in Python", Journal of Open Source
     Software 3(31):1026 (2018).
 
-  - SciPy (all tests) — distributions, normality and contingency tests.
+  - SciPy (all tests, diagnostic_performance) — distributions, normality and
+    contingency tests, the bootstrap interval of the AUC.
     BSD-3-Clause. https://scipy.org
     Cite: Virtanen P. et al., "SciPy 1.0: fundamental algorithms for scientific
     computing in Python", Nature Methods 17:261-272 (2020).
@@ -26,9 +27,21 @@ installs the following libraries and fonts, each under its own license:
   - scikit-posthocs (compare_groups) — Dunn's test.
     MIT. https://github.com/maximtrp/scikit-posthocs
 
-  - statsmodels (compare_groups, contingency_test, make_figure) — multiple-
-    comparison correction and odds ratios.
+  - statsmodels (compare_groups, contingency_test, make_figure, adjust_pvalues,
+    power_analysis, diagnostic_performance) — multiple-comparison correction,
+    odds ratios, power and sample size, Wilson intervals.
     BSD-3-Clause. https://www.statsmodels.org
+
+  - scikit-learn (diagnostic_performance) — confusion matrix, sensitivity /
+    specificity / PPV / NPV, ROC curve and AUC, calibration curve, Brier score.
+    BSD-3-Clause. https://scikit-learn.org
+    Cite: Pedregosa F. et al., "Scikit-learn: machine learning in Python",
+    Journal of Machine Learning Research 12:2825-2830 (2011).
+
+  - dcurves (diagnostic_performance) — decision curve analysis (net benefit).
+    Apache-2.0. https://github.com/ddsjoberg/dcurves
+    Cite: Vickers A.J., Elkin E.B., "Decision curve analysis: a novel method
+    for evaluating prediction models", Medical Decision Making 26:565-574 (2006).
 
   - pandas, matplotlib, seaborn, openpyxl — tables, figures, Excel reading.
     BSD-3-Clause / matplotlib license / BSD-3-Clause / MIT.

@@ -17,6 +17,7 @@ EXPECTED_TOOLS = {
     "adjust_pvalues",
     "forest_plot",
     "power_analysis",
+    "diagnostic_performance",
 }
 
 

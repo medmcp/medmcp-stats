@@ -9,6 +9,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `diagnostic_performance`: accuracy of a test, reader or model against a
+  reference standard. Confusion matrix and sensitivity, specificity, PPV, NPV and
+  accuracy with Wilson 95% CIs (scikit-learn, statsmodels); ROC curve and AUC
+  with a BCa bootstrap CI (scipy, seed reported, patients resampled when an id
+  column is given); calibration curve, Brier score and decision curve (scikit-learn,
+  dcurves) for predicted probabilities. A score without a pre-specified threshold
+  gets the AUC only; no threshold is chosen on the evaluated data, and DeLong is
+  not offered (no maintained Python implementation). New dependencies:
+  scikit-learn (BSD-3-Clause) and dcurves (Apache-2.0).
 - `power_analysis`: sample size for a target power, or the power of a planned
   sample size, for a two-sample or paired t-test, a one-way ANOVA, two proportions
   (statsmodels `TTestIndPower`, `TTestPower`, `FTestAnovaPower`, `NormalIndPower`
