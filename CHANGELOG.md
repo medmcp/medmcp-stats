@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- Skill and `adjust_pvalues` docstring: numbers typed in the chat (p-values to correct, proportions for a sample size) go to the tools, never worked out in the answer; results never go into a dataset folder. Rehearsal C11 adjusted ten p-values by hand; C9 wrote its output next to the dataset's table.
+
 ### Added
 
 - `agreement`: inter-/intra-reader and method agreement from a table with the

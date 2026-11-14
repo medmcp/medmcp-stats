@@ -80,7 +80,9 @@ def adjust_pvalues(
     20 associations hold after FDR?", "Bonferroni-correct these p-values". Give a
     results table with a p-value column (``table_path`` + ``p_column``, e.g. the
     CSV of a regression or of several ``compare_groups`` runs), or the numbers
-    directly as ``p_values``. All p-values given are one family: leave out rows
+    directly as ``p_values`` -- also when the user just types them in the chat
+    ("my reviewer wants a Benjamini-Hochberg correction of these p-values"):
+    never adjust them by hand in the answer. All p-values given are one family: leave out rows
     that do not belong (an intercept, a pre-specified primary outcome) with
     ``where``, e.g. ``["term != Intercept"]``. Post-hoc p-values from
     ``compare_groups`` are already corrected; do not correct them again.
