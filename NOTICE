@@ -12,14 +12,16 @@ Bundled third-party tools and model weights
 This stack bundles no third-party models or weights. Its container image
 installs the following libraries and fonts, each under its own license:
 
-  - pingouin (compare_groups, check_assumptions, correlate, power_analysis) —
-    t-tests, ANOVAs, post-hoc tests, effect sizes, correlations, correlation power.
+  - pingouin (compare_groups, check_assumptions, correlate, power_analysis,
+    agreement) — t-tests, ANOVAs, post-hoc tests, effect sizes, correlations,
+    correlation power, Bland-Altman bias and limits of agreement.
     GPL-3.0. https://pingouin-stats.org
     Cite: Vallat R., "Pingouin: statistics in Python", Journal of Open Source
     Software 3(31):1026 (2018).
 
-  - SciPy (all tests, diagnostic_performance) — distributions, normality and
-    contingency tests, the bootstrap interval of the AUC.
+  - SciPy (all tests, diagnostic_performance, agreement) — distributions,
+    normality and contingency tests, the bootstrap intervals of the AUC and of
+    Fleiss' kappa.
     BSD-3-Clause. https://scipy.org
     Cite: Virtanen P. et al., "SciPy 1.0: fundamental algorithms for scientific
     computing in Python", Nature Methods 17:261-272 (2020).
@@ -28,14 +30,16 @@ installs the following libraries and fonts, each under its own license:
     MIT. https://github.com/maximtrp/scikit-posthocs
 
   - statsmodels (regress, compare_groups, contingency_test, make_figure,
-    adjust_pvalues, power_analysis, diagnostic_performance) — linear, logistic,
-    ordinal and mixed-effects regression, multiple-comparison correction, odds
-    ratios, power and sample size, Wilson intervals.
+    adjust_pvalues, power_analysis, diagnostic_performance, agreement) — linear,
+    logistic, ordinal and mixed-effects regression, multiple-comparison
+    correction, odds ratios, power and sample size, Wilson intervals, Cohen's
+    kappa standard error and test, Fleiss' kappa.
     BSD-3-Clause. https://www.statsmodels.org
 
-  - scikit-learn (diagnostic_performance, impute) — confusion matrix, sensitivity /
-    specificity / PPV / NPV, ROC curve and AUC, calibration curve, Brier score,
-    mean / median / most-frequent and k-nearest-neighbour imputation.
+  - scikit-learn (diagnostic_performance, impute, agreement) — confusion matrix,
+    sensitivity / specificity / PPV / NPV, ROC curve and AUC, calibration curve,
+    Brier score, mean / median / most-frequent and k-nearest-neighbour
+    imputation, Cohen's kappa (unweighted, linear, quadratic).
     BSD-3-Clause. https://scikit-learn.org
     Cite: Pedregosa F. et al., "Scikit-learn: machine learning in Python",
     Journal of Machine Learning Research 12:2825-2830 (2011).

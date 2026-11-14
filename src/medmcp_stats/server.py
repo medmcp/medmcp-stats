@@ -2,7 +2,7 @@
 
 Exposes every statistic, table and figure computed from a table in the workspace
 (CSV, TSV, Excel): descriptive tables and Table 1, tests, regression, survival,
-imputation, diagnostic accuracy, power, and publication figures. Selecting and
+imputation, diagnostic accuracy, agreement, power, and publication figures. Selecting and
 assembling the data (cohorts, datasets) is medmcp-cohort's job. See README.md for
 the tools and the workflow.
 """
@@ -11,6 +11,7 @@ from importlib.resources import files as _pkg_files
 
 from mcp.server.fastmcp import FastMCP
 
+from medmcp_stats.tools.agreement import agreement
 from medmcp_stats.tools.analysis import (
     check_assumptions,
     compare_groups,
@@ -44,6 +45,7 @@ mcp.add_tool(adjust_pvalues)
 mcp.add_tool(forest_plot)
 mcp.add_tool(power_analysis)
 mcp.add_tool(diagnostic_performance)
+mcp.add_tool(agreement)
 
 
 def server_config() -> dict[str, object]:

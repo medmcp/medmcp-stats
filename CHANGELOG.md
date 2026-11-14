@@ -9,6 +9,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `agreement`: inter-/intra-reader and method agreement from a table with the
+  raters as columns (or long: value, rater, subject); subjects missing a rating
+  are left out and counted. Two raters on a categorical scale: Cohen's kappa
+  (scikit-learn `cohen_kappa_score`; for ordinal grades the pre-specified linear
+  or quadratic weighting first, the others alongside) with the asymptotic 95% CI
+  and the z-test of kappa = 0 from statsmodels `cohens_kappa` on the same
+  crosstab (the two libraries' kappas are checked to agree). Three or more raters:
+  Fleiss' kappa (statsmodels `fleiss_kappa`, `aggregate_raters`) with a BCa
+  bootstrap CI over subjects (scipy, seed reported). Percent agreement as a count
+  with a Wilson CI; Landis & Koch (1977) bands only as a labelled convention.
+  Two continuous methods: Bland-Altman bias and 95% limits of agreement with their
+  95% CIs, read from `pingouin.plot_blandaltman`, which also draws the figure;
+  optional percentage differences and a Shapiro-Wilk check of the differences.
+  Not offered: the ICC (pending the licence decision on `pingouin.intraclass_corr`),
+  Lin's concordance correlation coefficient, Krippendorff's alpha, Gwet's AC1,
+  weighted multi-rater kappa and the within-subject CV (no maintained library in
+  this stack provides them).
 - Statistics in one place: Table 1, regression, Cox survival and imputation moved
   here from medmcp-cohort (history imported), and work on any table with `where`
   filters instead of the cohort `.h5ad`. medmcp-cohort keeps selecting and
