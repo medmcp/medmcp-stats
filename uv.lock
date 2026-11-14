@@ -314,6 +314,21 @@ wheels = [
 ]
 
 [[package]]
+name = "dcurves"
+version = "1.1.7"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "lifelines" },
+    { name = "matplotlib" },
+    { name = "pandas" },
+    { name = "statsmodels" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/c5/cb/f2a05bd0b23e23addbcb84e3e181f10fd3b12e21cf01bdaf63537affb5ea/dcurves-1.1.7.tar.gz", hash = "sha256:95d744b29a0cdd59ac5048e71aed96dc664eda96608d810566ff5fd955613c7f", size = 4134335, upload-time = "2025-10-24T14:59:49.628Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/97/18/dc60b2585baa37109b5eef85325be49956f246648dd0aaa9d7de1ad0ea2d/dcurves-1.1.7-py3-none-any.whl", hash = "sha256:4f85d10c3d3861c78db03b027e781b75f3d96d5541f3279357b0b621d6342feb", size = 91757, upload-time = "2025-10-24T14:59:47.708Z" },
+]
+
+[[package]]
 name = "distlib"
 version = "0.4.0"
 source = { registry = "https://pypi.org/simple" }
@@ -755,6 +770,7 @@ name = "medmcp-stats"
 version = "0.1.0"
 source = { editable = "." }
 dependencies = [
+    { name = "dcurves" },
     { name = "lifelines" },
     { name = "matplotlib" },
     { name = "mcp" },
@@ -762,6 +778,7 @@ dependencies = [
     { name = "openpyxl" },
     { name = "pandas" },
     { name = "pingouin" },
+    { name = "scikit-learn" },
     { name = "scikit-posthocs" },
     { name = "scipy" },
     { name = "seaborn" },
@@ -788,6 +805,7 @@ test = [
 
 [package.metadata]
 requires-dist = [
+    { name = "dcurves", specifier = ">=1.1" },
     { name = "lifelines", specifier = ">=0.29" },
     { name = "matplotlib", specifier = ">=3.9" },
     { name = "mcp", specifier = ">=1.0" },
@@ -795,6 +813,7 @@ requires-dist = [
     { name = "openpyxl", specifier = ">=3.1" },
     { name = "pandas", specifier = ">=2.2" },
     { name = "pingouin", specifier = ">=0.7" },
+    { name = "scikit-learn", specifier = ">=1.5" },
     { name = "scikit-posthocs", specifier = ">=0.9" },
     { name = "scipy", specifier = ">=1.13" },
     { name = "seaborn", specifier = ">=0.13" },

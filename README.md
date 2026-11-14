@@ -50,6 +50,7 @@ every call is gated behind an explicit user approval.
 | `adjust_pvalues` | Benjamini-Hochberg or Benjamini-Yekutieli FDR, Holm or Bonferroni correction of one family of p-values (statsmodels `multipletests`); how many survive. Bounds such as `<0.001` are refused, not dropped. | results table + p column, or a list of p-values; method | adjusted p per test, counts + CSV |
 | `forest_plot` | Forest plot drawn from the estimates and CIs already in a results table (regression CSV, Cox summary); null line at 0, or at 1 on a log axis for ratios. Computes nothing. | results table, estimate / CI / label columns (found by usual names) | `forest_*.{png,svg,pdf}`, caption |
 | `power_analysis` | Sample size for a target power, or power for a planned n: two-sample t, paired t, one-way ANOVA, two proportions (statsmodels), correlation (pingouin). Refuses to serve as "observed power" for a finished study. | design, effect size (or mean difference + SD, or two proportions), power or n, alpha | n per group and total, reached power, protocol sentence, optional power curve |
+| `diagnostic_performance` | Accuracy against a reference standard: confusion matrix, sensitivity, specificity, PPV, NPV, accuracy with Wilson CIs (scikit-learn, statsmodels); ROC + AUC with a seeded BCa bootstrap CI (patient-level with an id column; scipy); calibration curve + Brier score and decision curve (scikit-learn, dcurves) for predicted probabilities. Thresholds must be pre-specified; no DeLong. | table, reference column, binary prediction or score (+ threshold), id column | metrics + CIs, AUC + CI, `*_roc`, `*_calibration`, `*_decision_curve` figures, CSVs |
 
 ### Typical workflow
 
@@ -72,7 +73,9 @@ Python libraries from PyPI, each under its own licence:
 | [SciPy](https://scipy.org) | tests, normality checks | BSD-3-Clause |
 | [pingouin](https://pingouin-stats.org) | t-tests, ANOVAs, post-hoc tests, effect sizes, correlations | GPL-3.0 |
 | [scikit-posthocs](https://github.com/maximtrp/scikit-posthocs) | Dunn's test | MIT |
-| [statsmodels](https://www.statsmodels.org) | multiple-comparison correction, odds ratios | BSD-3-Clause |
+| [statsmodels](https://www.statsmodels.org) | multiple-comparison correction, odds ratios, power, Wilson intervals | BSD-3-Clause |
+| [scikit-learn](https://scikit-learn.org) | confusion matrix, ROC/AUC, calibration, Brier score | BSD-3-Clause |
+| [dcurves](https://github.com/ddsjoberg/dcurves) | decision curve analysis | Apache-2.0 |
 | [matplotlib](https://matplotlib.org) | figures | PSF-based (matplotlib licence) |
 | [seaborn](https://seaborn.pydata.org) | figures | BSD-3-Clause |
 | [openpyxl](https://openpyxl.readthedocs.io) | reading `.xlsx` tables | MIT |
@@ -85,6 +88,8 @@ libraries used, for example:
 
 - **pingouin** — Vallat R. Pingouin: statistics in Python. *Journal of Open Source Software* 3(31):1026 (2018). [doi:10.21105/joss.01026](https://doi.org/10.21105/joss.01026)
 - **SciPy** — Virtanen P, et al. SciPy 1.0: fundamental algorithms for scientific computing in Python. *Nature Methods* 17:261-272 (2020). [doi:10.1038/s41592-019-0686-2](https://doi.org/10.1038/s41592-019-0686-2)
+- **scikit-learn** — Pedregosa F, et al. Scikit-learn: machine learning in Python. *Journal of Machine Learning Research* 12:2825-2830 (2011).
+- **Decision curve analysis** — Vickers AJ, Elkin EB. Decision curve analysis: a novel method for evaluating prediction models. *Medical Decision Making* 26:565-574 (2006). [doi:10.1177/0272989X06295361](https://doi.org/10.1177/0272989X06295361)
 - **seaborn** — Waskom ML. seaborn: statistical data visualization. *Journal of Open Source Software* 6(60):3021 (2021). [doi:10.21105/joss.03021](https://doi.org/10.21105/joss.03021)
 - **Okabe-Ito palette** — Okabe M, Ito K. Color Universal Design (CUD): how to make figures and presentations that are friendly to colorblind people (2008). [jfly.uni-koeln.de/color](https://jfly.uni-koeln.de/color/)
 

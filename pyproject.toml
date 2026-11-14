@@ -41,6 +41,8 @@ dependencies = [
     "scikit-posthocs>=0.9",   # Dunn's test after Kruskal-Wallis
     "openpyxl>=3.1",          # read .xlsx tables
     "lifelines>=0.29",        # Kaplan-Meier, log-rank, numbers at risk (MIT)
+    "scikit-learn>=1.5",      # confusion matrix, ROC/AUC, calibration, Brier (BSD-3)
+    "dcurves>=1.1",           # decision curve analysis (Apache-2.0)
 ]
 
 [project.scripts]
