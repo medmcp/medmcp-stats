@@ -25,9 +25,9 @@ def test_two_sample_n_matches_statsmodels(tmp_path: Path) -> None:
     assert "64 per group" in res["report_sentence"]
 
 
-def test_mean_difference_and_sd_give_d() -> None:
-    """A difference of 5 with SD 10 is d = 0.5, unequal allocation follows ratio."""
-    res = power_analysis("two_sample_t", mean_difference=5, sd=10, ratio=2)
+def test_unequal_allocation_follows_ratio() -> None:
+    """With ratio = 2, group 2 is twice group 1, both from TTestIndPower."""
+    res = power_analysis("two_sample_t", effect_size=0.5, ratio=2)
     exact = TTestIndPower().solve_power(0.5, alpha=0.05, power=0.8, ratio=2)
     assert res["n_per_group"] == [math.ceil(exact), math.ceil(math.ceil(exact) * 2)]
 
@@ -70,5 +70,7 @@ def test_render_refuses_post_hoc_power() -> None:
     """Every result carries the warning against observed power."""
     res = power_analysis("two_sample_t", effect_size=0.5)
     assert "post-hoc" in res["_render"]
+    with pytest.raises(ValueError, match="directly"):
+        power_analysis("two_sample_t")
     with pytest.raises(ValueError, match="either power"):
         power_analysis("two_sample_t", effect_size=0.5, power=0.8, n=20)
