@@ -5,6 +5,19 @@ import pytest
 from medmcp_stats import __version__
 from medmcp_stats.server import mcp
 
+EXPECTED_TOOLS = {
+    "describe_table",
+    "check_assumptions",
+    "compare_groups",
+    "correlate",
+    "contingency_test",
+    "make_figure",
+    "restyle_figure",
+    "survival_analysis",
+    "adjust_pvalues",
+    "forest_plot",
+}
+
 
 def test_version_is_string() -> None:
     """The package exposes a ``__version__`` string."""
@@ -17,6 +30,13 @@ async def test_server_has_tools() -> None:
     """The MCP server exposes at least one registered tool."""
     tools = await mcp.list_tools()
     assert len(tools) > 0, "No tools registered on the MCP server"
+
+
+@pytest.mark.asyncio
+async def test_server_registers_exactly_the_expected_tools() -> None:
+    """Every tool is registered once, and nothing unexpected is exposed."""
+    names = [t.name for t in await mcp.list_tools()]
+    assert sorted(names) == sorted(EXPECTED_TOOLS)
 
 
 def test_server_config_satisfies_autodiscovery() -> None:
