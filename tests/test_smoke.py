@@ -16,6 +16,7 @@ EXPECTED_TOOLS = {
     "survival_analysis",
     "adjust_pvalues",
     "forest_plot",
+    "power_analysis",
 }
 
 
