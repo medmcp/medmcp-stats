@@ -86,8 +86,6 @@ def effect_size_for(
     design: Design,
     *,
     effect_size: float | None,
-    mean_difference: float | None,
-    sd: float | None,
     proportions: list[float] | None,
 ) -> tuple[float, list[str]]:
     """The standardised effect size the solver needs, and how it was obtained."""
@@ -101,20 +99,11 @@ def effect_size_for(
         h = float(proportion_effectsize(p1, p2))
         notes.append(f"Cohen's h = {h:.3f} for {p1} vs {p2} (statsmodels proportion_effectsize).")
         return abs(h), notes
-    if mean_difference is not None or sd is not None:
-        if design not in ("two_sample_t", "paired_t"):
-            raise ValueError("mean_difference and sd apply to the t-test designs only")
-        if mean_difference is None or sd is None or sd <= 0:
-            raise ValueError("give both mean_difference and a positive sd")
-        if effect_size is not None:
-            raise ValueError("give either effect_size or mean_difference with sd")
-        # The design parameter itself: d is defined as the difference in SD units.
-        d = abs(mean_difference) / sd
-        what = "SD of the paired differences" if design == "paired_t" else "common SD"
-        notes.append(f"{EFFECT_NAMES[design]} = {mean_difference} / {sd} ({what}) = {d:.3f}.")
-        return d, notes
     if effect_size is None:
-        raise ValueError(f"give the expected effect size ({EFFECT_NAMES[design]})")
+        raise ValueError(
+            f"give the expected effect size ({EFFECT_NAMES[design]}) directly, e.g. from a "
+            "pilot study or the literature"
+        )
     if design == "correlation" and not 0 < abs(effect_size) < 1:
         raise ValueError("a correlation effect size must lie strictly between -1 and 1")
     if effect_size == 0:

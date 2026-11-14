@@ -45,9 +45,11 @@ compatibility: Requires the medmcp-stats MCP server (console script medmcp-stats
 - "Forest plot of the model" → `forest_plot` on a results table (estimates + CIs). It
   draws, it does not fit: run the regression or Cox model first.
 - "How many patients do I need?" / "What power do 40 per group give?" →
-  `power_analysis`, with the effect from the literature, a pilot or the minimal
-  clinically important difference. Refuse "observed power" of a finished study
-  from its own effect; offer the effect's confidence interval instead.
+  `power_analysis`. Give Cohen's d (d_z paired, f ANOVA, r correlation) directly,
+  from a pilot study or the literature; do not compute it yourself from a mean
+  difference and SD. Two proportions are given as `proportions=[p1, p2]`. Refuse
+  "observed power" of a finished study from its own effect; offer the effect's
+  confidence interval instead.
 - "Sensitivity / specificity / ROC / AUC / is the model calibrated?" →
   `diagnostic_performance` against the reference-standard column. A score needs a
   threshold fixed beforehand (literature, guideline, development set) for

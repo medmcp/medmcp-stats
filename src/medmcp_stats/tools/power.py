@@ -65,8 +65,6 @@ class PowerAnalysisResult(TypedDict):
 def power_analysis(
     design: Design,
     effect_size: float | None = None,
-    mean_difference: float | None = None,
-    sd: float | None = None,
     proportions: list[float] | None = None,
     power: float | None = None,
     n: int | None = None,
@@ -84,12 +82,12 @@ def power_analysis(
     ``two_proportions`` (e.g. response rate 30% vs 15%), ``correlation``.
 
     The effect must come from outside the study being planned (prior literature, a
-    pilot, the minimal clinically important difference). Give it as ``effect_size``
-    (Cohen's d, d_z for paired, f for ANOVA, r for correlation), or for t-tests as
-    ``mean_difference`` with ``sd`` (paired: SD of the differences), or for two
-    proportions as ``proportions=[p1, p2]``. Leave ``n`` empty to get the sample
-    size for ``power`` (default 0.8); give ``n`` (group 1, pairs, per group for
-    ANOVA, or participants) instead to get the power.
+    pilot, the minimal clinically important difference). Give Cohen's d directly as
+    ``effect_size`` (d_z for paired, f for ANOVA, r for correlation), taken from a
+    pilot study or the literature; the tool does not convert a mean difference and
+    SD into d. For two proportions give ``proportions=[p1, p2]``. Leave ``n``
+    empty to get the sample size for ``power`` (default 0.8); give ``n`` (group 1,
+    pairs, per group for ANOVA, or participants) instead to get the power.
 
     Do NOT use this for "observed" or post-hoc power of a finished study from the
     effect it found: that is a restatement of its p-value. Refuse and offer the
@@ -104,9 +102,7 @@ def power_analysis(
     Args:
         design: ``two_sample_t``, ``paired_t``, ``anova``, ``two_proportions`` or
             ``correlation``.
-        effect_size: Standardised effect (d, d_z, f or r).
-        mean_difference: Expected difference in means (t-tests), with ``sd``.
-        sd: Common SD (two-sample) or SD of the differences (paired).
+        effect_size: Standardised effect given directly (Cohen's d, d_z, f or r).
         proportions: Expected proportions in the two groups, e.g. ``[0.30, 0.15]``.
         power: Target power to solve for n (default 0.8 when ``n`` is empty).
         n: Planned size: group 1, pairs, per group (ANOVA) or participants.
@@ -124,8 +120,6 @@ def power_analysis(
     es, notes = effect_size_for(
         design,
         effect_size=effect_size,
-        mean_difference=mean_difference,
-        sd=sd,
         proportions=proportions,
     )
     res = solve(
