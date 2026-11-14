@@ -13,8 +13,9 @@ This stack bundles no third-party models or weights. Its container image
 installs the following libraries and fonts, each under its own license:
 
   - pingouin (compare_groups, check_assumptions, correlate, power_analysis,
-    agreement) — t-tests, ANOVAs, post-hoc tests, effect sizes, correlations,
-    correlation power, Bland-Altman bias and limits of agreement.
+    agreement, intraclass_correlation) — t-tests, ANOVAs, post-hoc tests, effect
+    sizes, correlations, correlation power, Bland-Altman bias and limits of
+    agreement, intraclass correlation and the rater-bias ANOVA.
     GPL-3.0. https://pingouin-stats.org
     Cite: Vallat R., "Pingouin: statistics in Python", Journal of Open Source
     Software 3(31):1026 (2018).
@@ -61,7 +62,8 @@ installs the following libraries and fonts, each under its own license:
     Cite: Vickers A.J., Elkin E.B., "Decision curve analysis: a novel method
     for evaluating prediction models", Medical Decision Making 26:565-574 (2006).
 
-  - pandas, matplotlib, seaborn, openpyxl — tables, figures, Excel reading.
+  - pandas, matplotlib, seaborn, openpyxl — tables, value counts (frequencies),
+    figures, Excel reading.
     BSD-3-Clause / matplotlib license / BSD-3-Clause / MIT.
     Cite (seaborn): Waskom M.L., "seaborn: statistical data visualization",
     Journal of Open Source Software 6(60):3021 (2021).
