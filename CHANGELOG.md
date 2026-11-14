@@ -9,10 +9,37 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- `compare_groups` returns the mean difference (first group minus second, with
+  its direction) that the t-test CI belongs to, and puts it in the results
+  sentence. Its display rules and the skill ask for the size of a two-group
+  difference, its CI and effect size in plain words, not only the p-value; a
+  significant but negligible difference (about one year of age, d ≈ 0.1) is called
+  negligible; groups that differ in composition (sex-specific tumours) are flagged
+  as possibly confounded. Rehearsal D13 reported the sex age difference only as
+  Table 1's p-value.
+- `table_one` notes categorical columns with 'Unknown' / 'Not Reported' labels:
+  kept as a category (and part of the test), not missing, with the `where` filter
+  that leaves them out. The skill asks to say how they were treated.
+- Skill: plans name a tool for every count and test, never a bash or python step.
+- `agreement` points to `intraclass_correlation` for an ICC.
+
 - Skill and `adjust_pvalues` docstring: numbers typed in the chat (p-values to correct, proportions for a sample size) go to the tools, never worked out in the answer; results never go into a dataset folder. Rehearsal C11 adjusted ten p-values by hand; C9 wrote its output next to the dataset's table.
 
 ### Added
 
+- `frequencies`: value counts of one or more categorical columns (pandas
+  `value_counts`): n, % of all rows and % of non-missing, most frequent first,
+  empty cells as a `(missing)` row, 'Unknown' / 'Not Reported' labels kept as
+  categories and named; `top` N with the rest pooled and ties at the cut noted;
+  `groupby` and `where`. Refuses identifier columns, and the table's own folder as
+  `output_dir`. Rehearsal D13 counted the five most common tumour types with bash.
+- `intraclass_correlation`: ICC from a wide (raters as columns) or long table, all
+  six forms with 95% CIs from `pingouin.intraclass_corr`, the rater-bias test
+  (`pingouin.rm_anova`), and the form recommended for the `design` with the reason
+  (random raters ICC(A,1) = ICC(2,1), fixed raters ICC(C,1) = ICC(3,1),
+  intra-rater / test-retest ICC(A,1), different raters ICC(1,1); mean-of-k on
+  request); Koo & Li (2016) bands as labels for the estimate and the CI. Checked
+  against pingouin's documented wine example.
 - `agreement`: inter-/intra-reader and method agreement from a table with the
   raters as columns (or long: value, rater, subject); subjects missing a rating
   are left out and counted. Two raters on a categorical scale: Cohen's kappa
