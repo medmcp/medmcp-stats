@@ -138,7 +138,12 @@ def survival_analysis(
             "logrank_p_text. Say how events and censoring were derived (every note). "
             "Give figure_path; the viewer shows the curve. Quote the caption as a draft "
             "legend. A log-rank test compares whole curves; it does not adjust for "
-            "other factors.\n" + PRIVACY + "\n" + TABLE_NOTES_RULE + "\n"
+            "other factors. If a note starts with WARNING and names a censor_duration "
+            "column, run again with it before answering.\n"
+            + PRIVACY
+            + "\n"
+            + TABLE_NOTES_RULE
+            + "\n"
             "NEXT ACTION: offer a different grouping or restricting the rows."
         ),
     )

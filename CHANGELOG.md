@@ -13,6 +13,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   per group, the log-rank test and the curve with numbers at risk (PNG, SVG, PDF),
   all from lifelines. The event column may be text (`event_values`), and censored
   rows may take their follow-up time from another column (`censor_duration`).
+- `survival_analysis` warns when censored rows have no time in the duration column (they would be
+  left out, biasing the median down) and names the column that probably holds it (`censor_duration`).
 - Tables are read the way clinical exports usually are: the header row is found
   (title or group-label rows above it are skipped, a units row under it joins the
   column names), decimal commas in `;` files are numbers, `na`, `-`, `N/A`, `?`

@@ -14,6 +14,7 @@ many registries and TCIA tables store it.
 from __future__ import annotations
 
 import math
+import re
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import cast
@@ -78,6 +79,47 @@ def _event_indicator(
     )
 
 
+_CENSOR_NAME = re.compile(r"censor|follow|last.?(contact|seen|visit)", re.I)
+
+
+def _censor_time_hint(
+    frame: pd.DataFrame, dur: pd.Series, ev: pd.Series, *, exclude: set[str]
+) -> str | None:
+    """Name the column that likely holds censored rows' time when ``duration`` lacks it.
+
+    Leaving censored rows out drops exactly the patients who lived longest, so the
+    curve and the median come out too low. A numeric column with a value on most of
+    those rows is the usual place their follow-up time is kept.
+    """
+    missing = (ev == 0) & dur.isna()
+    n = int(missing.sum())
+    if not n:
+        return None
+    candidates: list[str] = []
+    for col in frame.columns:
+        if col in exclude:
+            continue
+        vals = cast(
+            "pd.Series", pd.to_numeric(cast("pd.Series", frame.loc[missing, col]), errors="coerce")
+        )
+        if float(vals.notna().mean()) >= 0.5 and bool((vals.dropna() >= 0).all()):
+            candidates.append(str(col))
+    # A name that says censoring or follow-up wins over any other numeric column
+    # (an age column also has a value on every row).
+    named = [c for c in candidates if _CENSOR_NAME.search(c)]
+    candidates = named or candidates[:3]
+    where = (
+        f" Their follow-up time is probably in {', '.join(candidates)}; pass it as "
+        "censor_duration and run again."
+        if candidates
+        else " If their follow-up time is in another column, pass it as censor_duration."
+    )
+    return (
+        f"WARNING: {n} censored rows have no value in the duration column and are left "
+        "out; leaving out censored patients biases the median survival downward." + where
+    )
+
+
 def survival_data(
     frame: pd.DataFrame,
     *,
@@ -106,6 +148,10 @@ def survival_data(
         notes.append(
             f"Censored rows take their time from {censor_duration} ({int(use.sum())} rows)."
         )
+    else:
+        hint = _censor_time_hint(frame, dur, ev, exclude={dur_col, ev_col})
+        if hint:
+            notes.append(hint)
     data = pd.DataFrame({"dur": dur, "ev": ev})
     if groups:
         grp_col = resolve_column(frame, groups)
