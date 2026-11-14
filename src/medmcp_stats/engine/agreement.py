@@ -17,9 +17,14 @@ Every number comes from a library call:
   Altman 1986); the numbers are read from the lines and bands it draws, since it
   returns only the axes. Normality of the differences: ``scipy.stats.shapiro``.
 
-Not offered: the intraclass correlation (would need ``pingouin.intraclass_corr``;
-pending a licence decision), Lin's concordance correlation coefficient, Krippendorff's
-alpha, Gwet's AC1, a weighted (ordinal) multi-rater kappa and the within-subject
+- Intraclass correlation (continuous ratings, two or more raters): all six forms
+  with their 95% CIs from ``pingouin.intraclass_corr``; whether the raters differ
+  systematically from ``pingouin.rm_anova``. The form recommended for the design
+  follows Koo & Li (2016) and McGraw & Wong (1996); the Koo & Li bands are fixed
+  labels, not a computation.
+
+Not offered: Lin's concordance correlation coefficient, Krippendorff's alpha,
+Gwet's AC1, a weighted (ordinal) multi-rater kappa and the within-subject
 coefficient of variation: none is available from a maintained library in this
 stack.
 """
@@ -445,3 +450,181 @@ def bland_altman(
         shapiro_p=shapiro_p,
         files=files,
     )
+
+
+# ---------------------------------------------------------------------- ICC
+
+KOO_LI_SOURCE = (
+    "Koo TK, Li MY. A guideline of selecting and reporting intraclass correlation "
+    "coefficients for reliability research. J Chiropr Med 2016;15(2):155-163"
+)
+KOO_LI = "<0.50 poor, 0.50-0.75 moderate, 0.75-0.90 good, >0.90 excellent"
+
+
+def koo_li(icc: float) -> str:
+    """The Koo & Li (2016) label of an ICC.
+
+    Koo & Li (2016) suggest reading reliability as poor below 0.5, moderate from
+    0.5 to 0.75, good from 0.75 to 0.9 and excellent above 0.9, preferably applied
+    to the 95% CI rather than the point estimate. These are fixed bands from the
+    guideline (a convention), not a computed statistic.
+    """
+    if icc < 0.5:
+        return "poor"
+    if icc < 0.75:
+        return "moderate"
+    if icc <= 0.9:
+        return "good"
+    return "excellent"
+
+
+IccDesign = Literal["random_raters", "fixed_raters", "repeated_sessions", "different_raters"]
+IccDefinition = Literal["absolute", "consistency"]
+
+# pingouin 0.7 names the forms after McGraw & Wong (1996) / Liljequist et al. (2019);
+# the Shrout & Fleiss (1979) names many papers still use, and the model each implies.
+ICC_FORMS: dict[str, tuple[str, str]] = {
+    "ICC(1,1)": ("ICC(1,1)", "one-way random effects, single rater"),
+    "ICC(A,1)": ("ICC(2,1)", "two-way, absolute agreement, single rater"),
+    "ICC(C,1)": ("ICC(3,1)", "two-way, consistency, single rater"),
+    "ICC(1,k)": ("ICC(1,k)", "one-way random effects, mean of k raters"),
+    "ICC(A,k)": ("ICC(2,k)", "two-way, absolute agreement, mean of k raters"),
+    "ICC(C,k)": ("ICC(3,k)", "two-way, consistency, mean of k raters"),
+}
+
+
+@dataclass
+class IccRecommendation:
+    """The ICC form that fits the design, and why."""
+
+    form: str
+    shrout_fleiss: str
+    model: str
+    definition: str
+    unit: str
+    reason: str
+
+
+def recommend_icc(
+    design: IccDesign, definition: IccDefinition | None, mean_of_raters: bool
+) -> IccRecommendation:
+    """Choose the ICC form from the study design (Koo & Li 2016; McGraw & Wong 1996).
+
+    - ``random_raters``: the raters are a sample of the raters the result should
+      generalise to, each rating every subject (typical inter-rater study):
+      two-way random effects, absolute agreement -> ICC(A,1) = Shrout & Fleiss
+      ICC(2,1).
+    - ``fixed_raters``: these raters are the only ones of interest: two-way mixed
+      effects, consistency -> ICC(C,1) = ICC(3,1) (absolute agreement on request;
+      its value is the same expression as ICC(A,1), McGraw & Wong 1996).
+    - ``repeated_sessions``: intra-rater or test-retest (the "raters" are sessions
+      of one rater or instrument): two-way mixed effects, absolute agreement ->
+      ICC(A,1), as Koo & Li recommend.
+    - ``different_raters``: each subject rated by a different set of raters:
+      one-way random effects -> ICC(1,1).
+
+    ``mean_of_raters`` gives the k form, for when the measurement used in
+    practice is the mean of the k raters.
+    """
+    unit_suffix, unit = ("k", "mean of k raters") if mean_of_raters else ("1", "single rater")
+    if design == "different_raters":
+        if definition == "consistency":
+            raise ValueError(
+                "consistency needs every rater to rate every subject (a two-way design); "
+                "with a different set of raters per subject only the one-way ICC applies"
+            )
+        return IccRecommendation(
+            form=f"ICC(1,{unit_suffix})",
+            shrout_fleiss=f"ICC(1,{unit_suffix})",
+            model="one-way random effects",
+            definition="absolute agreement",
+            unit=unit,
+            reason=(
+                "each subject was rated by a different set of raters, so rater effects "
+                "cannot be separated from error: one-way random-effects model"
+            ),
+        )
+    model, default, why = {
+        "random_raters": (
+            "two-way random effects",
+            "absolute",
+            "the raters stand for a larger population of raters (results should apply to "
+            "other raters), and each rated every subject: two-way random-effects model; "
+            "absolute agreement because interchangeable raters should give the same values",
+        ),
+        "fixed_raters": (
+            "two-way mixed effects",
+            "consistency",
+            "these raters are the only ones of interest (no generalisation to other "
+            "raters): two-way mixed-effects model; consistency, because a constant offset "
+            "between these raters does not matter for ranking subjects",
+        ),
+        "repeated_sessions": (
+            "two-way mixed effects",
+            "absolute",
+            "intra-rater or test-retest reliability (the same rater or instrument in "
+            "repeated sessions): two-way mixed-effects model with absolute agreement, as "
+            "Koo & Li (2016) recommend, since a session-to-session shift is measurement error",
+        ),
+    }[design]
+    chosen = definition or default
+    letter = "A" if chosen == "absolute" else "C"
+    if definition and definition != default:
+        why += f"; {chosen} requested instead of the usual {default}"
+    form = f"ICC({letter},{unit_suffix})"
+    if mean_of_raters:
+        why += "; the k form because the measurement used in practice is the mean of the raters"
+    return IccRecommendation(
+        form=form,
+        shrout_fleiss=ICC_FORMS[form][0],
+        model=model,
+        definition="absolute agreement" if chosen == "absolute" else "consistency",
+        unit=unit,
+        reason=why,
+    )
+
+
+@dataclass
+class IccFit:
+    """Every ICC form from pingouin, and the test of a systematic rater difference."""
+
+    forms: pd.DataFrame
+    rater_means: pd.DataFrame
+    bias_test: dict[str, float]
+
+
+def icc(wide: pd.DataFrame) -> IccFit:
+    """All six ICC forms from ``pingouin.intraclass_corr``; rater bias from ``rm_anova``.
+
+    *wide* is one row per subject, one numeric column per rater, complete rows.
+    The CIs are pingouin's (it rounds them to two decimals). pingouin's F and p
+    test the between-subject variance against the residual (ICC = 0). Whether the
+    raters differ systematically is a separate repeated-measures ANOVA of the
+    ratings on the rater (pingouin ``rm_anova``), which is what decides between
+    absolute agreement and consistency in Liljequist et al. (2019).
+    """
+    subject, rater, value = "_subject", "_rater", "_rating"
+    long = (
+        wide.reset_index(drop=True)
+        .rename_axis(subject)
+        .reset_index()
+        .melt(id_vars=subject, var_name=rater, value_name=value)
+    )
+    long[value] = long[value].astype(float)
+    forms = pg.intraclass_corr(data=long, targets=subject, raters=rater, ratings=value)
+    aov = pg.rm_anova(data=long, dv=value, within=rater, subject=subject)
+    p_col = "p_unc" if "p_unc" in aov.columns else "p-unc"
+    bias = {
+        "F": float(aov.at[0, "F"]),
+        "df1": float(aov.at[0, "ddof1"]),
+        "df2": float(aov.at[0, "ddof2"]),
+        "p_value": float(aov.at[0, p_col]),
+    }
+    means = (
+        long.groupby(rater, sort=False)[value]
+        .agg(["mean", "std"])
+        .rename_axis("rater")
+        .reset_index()
+        .rename(columns={"std": "sd"})
+    )
+    return IccFit(forms=forms, rater_means=means, bias_test=bias)

@@ -22,6 +22,8 @@ EXPECTED_TOOLS = {
     "power_analysis",
     "diagnostic_performance",
     "agreement",
+    "frequencies",
+    "intraclass_correlation",
 }
 
 

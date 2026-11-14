@@ -454,3 +454,20 @@ def output_file(
     out.mkdir(parents=True, exist_ok=True)
     stem = safe_stem(Path(filename).stem) if filename else safe_stem(default_stem)
     return out / f"{stem}{suffix}"
+
+
+# Category labels that record an unknown answer. They are real values in the table
+# (not missing cells), so a summary counts them as a level unless told otherwise;
+# the user should hear how they were treated.
+_UNKNOWN_LABEL = re.compile(
+    r"^\s*(unknown|unk|not\s+reported|not\s+recorded|not\s+stated|not\s+specified|"
+    r"unspecified|not\s+available|not\s+known|undetermined|declined|refused|"
+    r"prefer\s+not\s+to\s+(say|answer)|other\s*/\s*unknown|unknown\s*/\s*other)\s*$",
+    re.IGNORECASE,
+)
+
+
+def unknown_labels(series: pd.Series) -> list[str]:
+    """The distinct labels of *series* that mean "unknown" or "not reported"."""
+    labels = as_category(series).dropna().unique().tolist()
+    return sorted(str(v) for v in labels if _UNKNOWN_LABEL.match(str(v)))

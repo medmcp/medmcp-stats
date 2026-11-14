@@ -34,9 +34,9 @@ from medmcp_stats.tools._common import (
 )
 
 NOT_OFFERED = (
-    "Not offered yet: the intraclass correlation coefficient (ICC; it would come from "
-    "pingouin.intraclass_corr and awaits a licence decision). Not offered because no "
-    "maintained library in this stack provides it: Lin's concordance correlation "
+    "The intraclass correlation (ICC) is the separate tool intraclass_correlation. "
+    "Not offered because no maintained library in this stack provides it: Lin's "
+    "concordance correlation "
     "coefficient, Krippendorff's alpha, Gwet's AC1, a weighted (ordinal) kappa for "
     "three or more raters, an analytic CI for Fleiss' kappa (a bootstrap CI is given), "
     "and the within-subject coefficient of variation / repeatability coefficient."
@@ -160,8 +160,8 @@ def agreement(
     statsmodels ``cohens_kappa`` (SE, asymptotic CI, z-test of kappa = 0),
     ``fleiss_kappa`` + ``aggregate_raters`` and Wilson intervals; scipy
     ``bootstrap`` (BCa CI of Fleiss' kappa) and ``shapiro``; pingouin
-    ``plot_blandaltman`` (bias, limits and their CIs). The ICC is not offered yet
-    (pingouin.intraclass_corr awaits a licence decision). Lin's concordance
+    ``plot_blandaltman`` (bias, limits and their CIs). For an ICC (reliability of
+    continuous ratings, any number of raters) use ``intraclass_correlation``. Lin's concordance
     correlation coefficient, Krippendorff's alpha, Gwet's AC1, weighted
     multi-rater kappa and the within-subject CV are not offered: no maintained
     library in this stack provides them.
@@ -211,8 +211,8 @@ def agreement(
         if k != 2:
             raise ValueError(
                 f"Bland-Altman compares two methods; got {k} ({names}). Choose two, or for "
-                "agreement among several raters on a continuous scale an ICC would be "
-                "needed, which is not offered yet."
+                "reliability among several raters on a continuous scale use "
+                "intraclass_correlation."
             )
         a = cast("pd.Series", pd.to_numeric(wide[names[0]], errors="coerce")).rename(names[0])
         b = cast("pd.Series", pd.to_numeric(wide[names[1]], errors="coerce")).rename(names[1])
@@ -396,8 +396,9 @@ def agreement(
             "unit (or % with percentage), and say whether the limits are clinically "
             "acceptable is a clinical judgement the user must make against a "
             "pre-specified threshold; do not judge it yourself. Give each path in "
-            "figures. Relay every note. If asked for an ICC, Lin's CCC or "
-            "Krippendorff's alpha, relay not_offered instead of computing it. Quote "
+            "figures. Relay every note. If asked for an ICC, call intraclass_correlation; "
+            "for Lin's CCC or Krippendorff's alpha relay not_offered instead of "
+            "computing it. Quote "
             "the caption as a draft.\n" + PRIVACY + "\n" + TABLE_NOTES_RULE + "\n"
             "NEXT ACTION: offer agreement in a subgroup (where), or the other "
             "reader pair."

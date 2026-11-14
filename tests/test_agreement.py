@@ -191,13 +191,13 @@ def test_bland_altman_matches_pingouin_scipy_statsmodels(tmp_path: Path) -> None
     assert res["interpretation"] is None and res["percent_agreement"] is None
 
 
-def test_continuous_rejects_three_methods_and_mentions_icc(tmp_path: Path) -> None:
-    """More than two continuous raters is refused; the ICC is named as not offered."""
+def test_continuous_rejects_three_methods_and_points_to_icc(tmp_path: Path) -> None:
+    """More than two continuous raters is refused and pointed to intraclass_correlation."""
     frame = pd.DataFrame({"a": [1.0, 2, 3, 4], "b": [1.1, 2, 3, 4], "c": [1, 2.2, 3, 4]})
-    with pytest.raises(ValueError, match="ICC"):
+    with pytest.raises(ValueError, match="intraclass_correlation"):
         agreement(_write(frame, tmp_path), tmp_path / "o", "continuous", raters=["a", "b", "c"])
     res = agreement(_write(frame, tmp_path), tmp_path / "o", "continuous", raters=["a", "b"])
-    assert "ICC" in res["not_offered"] and "Lin" in res["not_offered"]
+    assert "intraclass_correlation" in res["not_offered"] and "Lin" in res["not_offered"]
     assert "Landis" in res["_render"] and "convention" in res["_render"]
 
 

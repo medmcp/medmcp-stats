@@ -74,3 +74,19 @@ def write_csv(frame: pd.DataFrame, path: Path) -> str:
     path.parent.mkdir(parents=True, exist_ok=True)
     frame.to_csv(path, index=False)
     return str(path)
+
+
+def check_output_dir(table_path: Path, output_dir: Path) -> None:
+    """Refuse to write results into the folder that holds the table.
+
+    Dataset folders stay as they were downloaded; results go to the folder the
+    user named or a results folder outside the data.
+    """
+    table_dir = Path(table_path).expanduser().resolve().parent
+    out = Path(output_dir).expanduser().resolve()
+    if out == table_dir:
+        raise ValueError(
+            f"output_dir is the folder of the table ({table_dir}); results never go into "
+            "a dataset folder. Use the folder the user named, or a results folder outside "
+            "the data (e.g. <workspace>/results/<topic>)."
+        )
