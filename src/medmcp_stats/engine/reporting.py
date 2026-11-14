@@ -101,8 +101,9 @@ def adjust(p: pd.Series, method: AdjustMethod = "fdr_bh", alpha: float = 0.05) -
 # --------------------------------------------------------------- forest plot
 
 # Column names seen in regression and Cox output, tried in order when the caller
-# leaves a column out. medmcp-cohort's regression CSV writes term/coef/ci_low/
-# ci_high; lifelines' CoxPHFitter.summary writes covariate/exp(coef)/... .
+# leaves a column out. regress writes term/coef/ci_low/ci_high, the Cox table of
+# survival_analysis covariate/hazard_ratio/ci_low/ci_high; lifelines'
+# CoxPHFitter.summary writes covariate/exp(coef)/... .
 _CANDIDATES: dict[str, list[str]] = {
     "label": ["term", "covariate", "variable", "name", "label", "group"],
     "estimate": [
