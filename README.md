@@ -3,8 +3,15 @@
 An [MCP](https://modelcontextprotocol.io) stack for **statistical analysis and
 publication-quality figures** in the [medmcp](https://github.com/medmcp) ecosystem.
 A clinician points the agent at a table already in the workspace (CSV, TSV or
-Excel) and asks for a comparison or a figure; a local LLM picks the tools, and
-every call is gated behind an explicit user approval.
+Excel) and asks for a Table 1, a comparison, a model or a figure; a local LLM
+picks the tools, and every call is gated behind an explicit user approval.
+
+Every statistic, table and figure computed from a table lives here: descriptive
+tables and Table 1, group tests, correlations, regression, survival, imputation,
+diagnostic accuracy, power and figures. Selecting and assembling the data — which
+series, which patients, merging imaging biomarkers onto the clinical table — is
+[medmcp-cohort](https://github.com/medmcp/medmcp-cohort)'s job; its
+`export_cohort` writes the CSV these tools read.
 
 > [!WARNING]
 > MedMCP and its ecosystem are research software under active development and are **not licensed for clinical use**.
@@ -34,19 +41,27 @@ every call is gated behind an explicit user approval.
   with the statistic, p-value, effect size and group summaries.
 - **Aggregates only.** Results carry group summaries, never row-level values.
   Identifier-like columns are counted, not listed.
+- **Every number from an established library.** scipy, statsmodels, pingouin,
+  scikit-posthocs, lifelines, scikit-learn, tableone and dcurves compute the
+  statistics; this stack picks the function, passes the data and labels the
+  output. Where no maintained library provides a quantity (DeLong), the tool
+  says so instead of computing it.
 
 ## Tool inventory
 
 | Tool name | Description | Inputs | Outputs |
 |---|---|---|---|
-| `describe_table` | Column overview: type, missing values, numeric summary or level counts. | table, optional filters | per-column summary + CSV |
+| `describe_table` | Column overview and data-quality report: type, missing values (n, %), numeric summary with skewness, or level counts. | table, optional filters | per-column summary + CSV |
+| `table_one` | Table 1 of patient characteristics (tableone): mean (SD), or median [Q1,Q3] for `nonnormal` columns, n (%), missing counts; by group with a p-value and the test per row. Identifier columns are left out. | table, optional `groupby`, columns, `nonnormal` | Table 1 as Markdown + CSV |
 | `check_assumptions` | Shapiro-Wilk per group (or paired differences), Levene, and the test they point to. | table, outcome, group / paired columns | normality table, recommendation |
 | `compare_groups` | t-test, Welch, Mann-Whitney, paired t, Wilcoxon; one-way, Welch and repeated-measures ANOVA, Kruskal-Wallis, Friedman; post-hoc Tukey, Games-Howell, Dunn or corrected pairwise tests. | table, outcome, group (long or wide layout), method | statistic, p, effect size, group table, post-hoc, results sentence + CSV |
 | `correlate` | Pearson, Spearman or Kendall with 95 % CI; partial correlation with covariates. | table, two columns, covariates | r, CI, p, sentence |
 | `contingency_test` | Chi-square or Fisher's exact test; Cramér's V; odds ratio for 2x2. | table, two categorical columns | counts, expected counts, p, effect sizes + CSV |
+| `regress` | Multivariable regression (statsmodels): OLS, logistic, ordinal (proportional odds, e.g. EDSS), linear mixed-effects with a random intercept per `subject`. Text predictors against their first level. | table, outcome, predictors, model | coefficients with 95% CI and p, fit statistics, reference levels + CSV for `forest_plot` |
 | `make_figure` | Box, violin, strip, swarm, bar, point, scatter, line, histogram, KDE, ECDF, Q-Q, correlation heatmap, Bland-Altman; optional significance brackets, regression line, correlation label. | table, kind, columns, statistics and style options | PNG + SVG + PDF, recipe, caption, bracket statistics |
 | `restyle_figure` | Re-draw a figure with new colours, labels, order, size, font, error bars or marks. | recipe path, changes | new version of the figure |
-| `survival_analysis` | Kaplan-Meier median survival (95% CI) per group, log-rank test, and the curve with numbers at risk (lifelines). Events may be text (`event_values=["Deceased"]`); censored rows may keep their time in another column (`censor_duration`). | table, duration, event, groups | `km_*.{png,svg,pdf}`, `km_*_summary.csv` |
+| `survival_analysis` | Kaplan-Meier median survival (95% CI) per group, log-rank test, and the curve with numbers at risk; with `covariates` or `cox=True` a Cox proportional-hazards model with hazard ratios and the proportional-hazards test per term (lifelines). Events may be text (`event_values=["Deceased"]`); censored rows may keep their time in another column (`censor_duration`). | table, duration, event, groups, covariates | `km_*.{png,svg,pdf}`, `km_*_summary.csv`, `km_*_cox.csv` |
+| `impute` | Fill missing numeric values (scikit-learn: mean, median, most frequent, k-nearest neighbours) in a copy of the table, with the count filled per column. | table, method, columns | `<table>_imputed.csv` |
 | `adjust_pvalues` | Benjamini-Hochberg or Benjamini-Yekutieli FDR, Holm or Bonferroni correction of one family of p-values (statsmodels `multipletests`); how many survive. Bounds such as `<0.001` are refused, not dropped. | results table + p column, or a list of p-values; method | adjusted p per test, counts + CSV |
 | `forest_plot` | Forest plot drawn from the estimates and CIs already in a results table (regression CSV, Cox summary); null line at 0, or at 1 on a log axis for ratios. Computes nothing. | results table, estimate / CI / label columns (found by usual names) | `forest_*.{png,svg,pdf}`, caption |
 | `power_analysis` | Sample size for a target power, or power for a planned n: two-sample t, paired t, one-way ANOVA, two proportions (statsmodels), correlation (pingouin). Refuses to serve as "observed power" for a finished study. | design, standardised effect size given directly (Cohen's d, d_z, f, r) or two proportions, power or n, alpha | n per group and total, reached power, protocol sentence, optional power curve |
@@ -56,10 +71,13 @@ every call is gated behind an explicit user approval.
 
 ```text
 describe_table      clinical.xlsx ───────────▶ columns, types, missingness
+table_one           by sex ──────────────────▶ Table 1 with p-values
 check_assumptions   EDSS by subtype ─────────▶ normality → Kruskal-Wallis recommended
 compare_groups      EDSS by subtype ─────────▶ H(2), p, ε², Dunn post-hoc, sentence
 make_figure         box, significance=stars ─▶ box_EDSS_by_subtype.{png,svg,pdf}
 restyle_figure      colours, y label, order ─▶ box_EDSS_by_subtype_v2.{png,svg,pdf}
+regress             EDSS ~ volume + age, ordinal ▶ coefficients + CSV
+forest_plot         regression CSV ──────────▶ forest_*.{png,svg,pdf}
 ```
 
 ### Bundled tools
@@ -73,8 +91,10 @@ Python libraries from PyPI, each under its own licence:
 | [SciPy](https://scipy.org) | tests, normality checks | BSD-3-Clause |
 | [pingouin](https://pingouin-stats.org) | t-tests, ANOVAs, post-hoc tests, effect sizes, correlations | GPL-3.0 |
 | [scikit-posthocs](https://github.com/maximtrp/scikit-posthocs) | Dunn's test | MIT |
-| [statsmodels](https://www.statsmodels.org) | multiple-comparison correction, odds ratios, power, Wilson intervals | BSD-3-Clause |
-| [scikit-learn](https://scikit-learn.org) | confusion matrix, ROC/AUC, calibration, Brier score | BSD-3-Clause |
+| [statsmodels](https://www.statsmodels.org) | regression (OLS, logistic, ordinal, mixed), multiple-comparison correction, odds ratios, power, Wilson intervals | BSD-3-Clause |
+| [scikit-learn](https://scikit-learn.org) | confusion matrix, ROC/AUC, calibration, Brier score, imputation | BSD-3-Clause |
+| [lifelines](https://lifelines.readthedocs.io) | Kaplan-Meier, log-rank, Cox proportional hazards | MIT |
+| [tableone](https://github.com/tompollard/tableone) | Table 1 | MIT |
 | [dcurves](https://github.com/ddsjoberg/dcurves) | decision curve analysis | Apache-2.0 |
 | [matplotlib](https://matplotlib.org) | figures | PSF-based (matplotlib licence) |
 | [seaborn](https://seaborn.pydata.org) | figures | BSD-3-Clause |
@@ -88,6 +108,9 @@ libraries used, for example:
 
 - **pingouin** — Vallat R. Pingouin: statistics in Python. *Journal of Open Source Software* 3(31):1026 (2018). [doi:10.21105/joss.01026](https://doi.org/10.21105/joss.01026)
 - **SciPy** — Virtanen P, et al. SciPy 1.0: fundamental algorithms for scientific computing in Python. *Nature Methods* 17:261-272 (2020). [doi:10.1038/s41592-019-0686-2](https://doi.org/10.1038/s41592-019-0686-2)
+- **lifelines** — Davidson-Pilon C. lifelines: survival analysis in Python. *Journal of Open Source Software* 4(40):1317 (2019). [doi:10.21105/joss.01317](https://doi.org/10.21105/joss.01317)
+- **tableone** — Pollard TJ, Johnson AEW, Raffa JD, Mark RG. tableone: an open source Python package for producing summary statistics for research papers. *JAMIA Open* 1(1):26-31 (2018). [doi:10.1093/jamiaopen/ooy012](https://doi.org/10.1093/jamiaopen/ooy012)
+- **statsmodels** — Seabold S, Perktold J. Statsmodels: econometric and statistical modeling with Python. *Proceedings of the 9th Python in Science Conference* (2010).
 - **scikit-learn** — Pedregosa F, et al. Scikit-learn: machine learning in Python. *Journal of Machine Learning Research* 12:2825-2830 (2011).
 - **Decision curve analysis** — Vickers AJ, Elkin EB. Decision curve analysis: a novel method for evaluating prediction models. *Medical Decision Making* 26:565-574 (2006). [doi:10.1177/0272989X06295361](https://doi.org/10.1177/0272989X06295361)
 - **seaborn** — Waskom ML. seaborn: statistical data visualization. *Journal of Open Source Software* 6(60):3021 (2021). [doi:10.21105/joss.03021](https://doi.org/10.21105/joss.03021)
@@ -106,7 +129,7 @@ tables of a few thousand rows.
 
 | Skill | What it is for |
 |---|---|
-| `statistical-analysis` | From a table to a reported comparison and a journal-ready figure: inspect, check assumptions, test, plot, restyle. |
+| `statistical-analysis` | From a table to a reported result and a journal-ready figure: inspect, Table 1, check assumptions, test, model (regression, survival), plot, restyle. |
 
 Skills live in `src/<package>/skills/<task-name>/SKILL.md`: the workflow steps and
 the gotchas for a task, not a description of the tools. The `name:` field must

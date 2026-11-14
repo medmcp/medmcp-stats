@@ -230,9 +230,10 @@ def forest_plot(
     Use this to show regression coefficients, odds ratios or hazard ratios with
     their 95% CIs as a figure: "forest plot of the regression", "plot the hazard
     ratios". It draws the numbers already in a results table, one row per term, and
-    computes nothing; fit the model first (e.g. the regression CSV of the cohort
-    stack has ``term, coef, ci_low, ci_high, p_value``; a lifelines Cox summary has
-    ``covariate, exp(coef), exp(coef) lower 95%, exp(coef) upper 95%``). Columns
+    computes nothing; fit the model first (``regress`` writes ``term, coef,
+    ci_low, ci_high, p_value``; the Cox table of ``survival_analysis`` writes
+    ``covariate, hazard_ratio, ci_low, ci_high, p_value``; a lifelines Cox summary
+    has ``covariate, exp(coef), exp(coef) lower 95%, exp(coef) upper 95%``). Columns
     left out are found by these usual names. The null line is at 1 on a log axis
     for ratios (``scale="ratio"``) and at 0 for differences and log-scale
     coefficients (``scale="difference"``); ``auto`` decides from the estimate

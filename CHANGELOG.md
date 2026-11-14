@@ -9,6 +9,30 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Statistics in one place: Table 1, regression, Cox survival and imputation moved
+  here from medmcp-cohort (history imported), and work on any table with `where`
+  filters instead of the cohort `.h5ad`. medmcp-cohort keeps selecting and
+  assembling the data; its `export_cohort` writes the CSV these tools read, and an
+  `.h5ad` path is answered with that hint.
+  - `table_one` (was cohort's `summarize_cohort`): tableone with mean (SD), or
+    median [Q1,Q3] and Kruskal-Wallis for `nonnormal` columns, n (%), missing
+    counts, and by group a p-value with the test named per row. Identifier
+    columns are left out; missing values are counted, not shown as a level.
+  - `regress`: OLS, logistic, ordinal and linear mixed-effects models
+    (statsmodels). Logistic takes `positive` (the value coded 1); the mixed model
+    takes `subject` (was `groups`). Terms keep the column names
+    (`Sex[T.M]`), and reference levels, dropped rows and statsmodels convergence
+    warnings are reported. The CSV feeds `forest_plot` and `adjust_pvalues`.
+  - `survival_analysis` fits a Cox proportional-hazards model on the same rows as
+    the Kaplan-Meier curve when given `covariates` or `cox=True` (was cohort's
+    `survival(model="cox")`): hazard ratios with 95% CI, lifelines'
+    proportional-hazards test per term, a note under ten events per coefficient,
+    and a CSV for `forest_plot`.
+  - `impute`: mean, median, most-frequent or k-nearest-neighbour imputation
+    (scikit-learn) into a copy of the table, with the count filled per column.
+  - New dependency: tableone (MIT).
+- `describe_table` gives the missing percentage and the skewness (scipy) per
+  column; it replaces cohort's `qc_report` as the data-quality report of a table.
 - `diagnostic_performance`: accuracy of a test, reader or model against a
   reference standard. Confusion matrix and sensitivity, specificity, PPV, NPV and
   accuracy with Wilson 95% CIs (scikit-learn, statsmodels); ROC curve and AUC

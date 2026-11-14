@@ -1,29 +1,57 @@
 ---
 name: statistical-analysis
 description: >
-  Analyse a clinical table (CSV, TSV, Excel) and produce publication-ready results:
-  describe the data, check test assumptions, compare groups or correlate variables,
-  and draw journal-quality figures that can be restyled. Use when someone asks to
-  compare groups, test a difference or association, make a plot or figure from
-  tabular data, correct p-values for multiple testing, draw a forest plot, plan a
-  sample size, or assess diagnostic accuracy (sensitivity, specificity, ROC/AUC).
+  Every statistic, table and figure from a clinical table (CSV, TSV, Excel):
+  describe the data and its missingness, Table 1, compare groups, correlate,
+  regression (linear, logistic, ordinal, mixed), survival (Kaplan-Meier, Cox),
+  imputation, multiple-testing correction, forest plots, sample size, diagnostic
+  accuracy (sensitivity, specificity, ROC/AUC), and journal-quality figures that
+  can be restyled. Use for any test, model, table or figure; selecting and
+  assembling the data is medmcp-cohort's job.
 license: GPL-3.0-or-later
 compatibility: Requires the medmcp-stats MCP server (console script medmcp-stats).
 ---
+
+## Which stack
+
+- **Selecting and assembling data** — what is in an imaging folder, which series,
+  which patients (inclusion/exclusion), merging lesion volumes onto the clinical
+  table, copying a sub-cohort — is medmcp-cohort (`index_dataset`,
+  `select_series`, `ingest_table`, `merge_biomarkers`, `define_cohort`,
+  `export_cohort`, ...).
+- **Any test, model, table or figure** is here, and only here: Table 1,
+  regression, survival, imputation, comparisons, correlations, figures.
+- The hand-off is a table: cohort's `export_cohort` (without `scans_dir`) writes
+  `clinical.csv`; pass its `clinical_path` as `table_path`. A clinical table the
+  user already has needs no cohort step at all. These tools do not read `.h5ad`.
 
 ## Workflow
 
 1. **Find the table and its columns.** Call `describe_table` on a table you have not
    seen yet. Use the exact column names it reports in every later call; never guess
-   them. Note columns with few distinct values (ordinal scores such as EDSS) and
-   columns with missing values.
+   them. Note columns with few distinct values (ordinal scores such as EDSS),
+   skewed columns, and columns with missing values. `describe_table` is also the
+   data-quality / missingness report.
 2. **Clarify the question if it is ambiguous**: which outcome, which groups, whether
    measurements are paired (same patients at two timepoints), and any subset (e.g.
    "only RRMS" → `where=["subtype == RRMS"]`). Ask at most one question.
-3. **Test.** Two or more groups → `compare_groups` (use `method="auto"` unless the
-   user names a test). Two numeric variables → `correlate`. Two categorical
-   variables → `contingency_test`. If the user asks which test fits, call
-   `check_assumptions` first.
+3. **Test or model.**
+   - "Table 1" / baseline characteristics → `table_one` (`groupby` for a column per
+     group; skewed or ordinal variables in `nonnormal`).
+   - Two or more groups → `compare_groups` (use `method="auto"` unless the user
+     names a test). Two numeric variables → `correlate`. Two categorical
+     variables → `contingency_test`. If the user asks which test fits, call
+     `check_assumptions` first.
+   - Adjusting for confounders → `regress`: `ols` for a continuous outcome,
+     `logistic` for a yes/no outcome, `ordinal` for EDSS/mRS-type scores,
+     `mixedlm` with `subject` for repeated measures. The model is the user's
+     choice; propose, do not decide.
+   - Time to an event (death, progression) with censoring → `survival_analysis`:
+     Kaplan-Meier and log-rank by `groups`; hazard ratios ("adjusted for age")
+     with `covariates`, or `cox=True` for the group alone. Never use `regress` on
+     a survival time when some patients are censored.
+   - Missing values → `impute` only when the user agrees; then pass its
+     `imputed_path` as `table_path` and say the analysis used imputed values.
 4. **Plot.** Call `make_figure`. Match the figure to the test: group comparison →
    `box` or `strip` (small n) with `significance="stars"`; paired timepoints →
    `strip` with `paired=True` (wide) or `subject=` (long); association → `scatter`
@@ -43,7 +71,8 @@ compatibility: Requires the medmcp-stats MCP server (console script medmcp-stats
   intercept and a pre-specified primary outcome with `where`. Never re-correct
   post-hoc p-values from `compare_groups`.
 - "Forest plot of the model" → `forest_plot` on a results table (estimates + CIs). It
-  draws, it does not fit: run the regression or Cox model first.
+  draws, it does not fit: run `regress` (its `coefficients_path`) or
+  `survival_analysis` with covariates (its `cox_path`) first.
 - "How many patients do I need?" / "What power do 40 per group give?" →
   `power_analysis`. Give Cohen's d (d_z paired, f ANOVA, r correlation) directly,
   from a pilot study or the literature; do not compute it yourself from a mean

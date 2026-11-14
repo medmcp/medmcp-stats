@@ -137,7 +137,8 @@ jobs:
           from medmcp_stats.server import mcp
           names = [t.name for t in asyncio.run(mcp.list_tools())]
           print('registered tools:', names)
-          for expected in ('describe_table', 'compare_groups', 'make_figure', 'restyle_figure'):
+          for expected in ('describe_table', 'table_one', 'compare_groups', 'regress',
+                           'survival_analysis', 'impute', 'make_figure', 'restyle_figure'):
               assert expected in names, names
           "
       # The discovery label must parse — the core reads it to build the launch

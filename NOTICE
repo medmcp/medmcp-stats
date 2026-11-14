@@ -27,16 +27,30 @@ installs the following libraries and fonts, each under its own license:
   - scikit-posthocs (compare_groups) — Dunn's test.
     MIT. https://github.com/maximtrp/scikit-posthocs
 
-  - statsmodels (compare_groups, contingency_test, make_figure, adjust_pvalues,
-    power_analysis, diagnostic_performance) — multiple-comparison correction,
-    odds ratios, power and sample size, Wilson intervals.
+  - statsmodels (regress, compare_groups, contingency_test, make_figure,
+    adjust_pvalues, power_analysis, diagnostic_performance) — linear, logistic,
+    ordinal and mixed-effects regression, multiple-comparison correction, odds
+    ratios, power and sample size, Wilson intervals.
     BSD-3-Clause. https://www.statsmodels.org
 
-  - scikit-learn (diagnostic_performance) — confusion matrix, sensitivity /
-    specificity / PPV / NPV, ROC curve and AUC, calibration curve, Brier score.
+  - scikit-learn (diagnostic_performance, impute) — confusion matrix, sensitivity /
+    specificity / PPV / NPV, ROC curve and AUC, calibration curve, Brier score,
+    mean / median / most-frequent and k-nearest-neighbour imputation.
     BSD-3-Clause. https://scikit-learn.org
     Cite: Pedregosa F. et al., "Scikit-learn: machine learning in Python",
     Journal of Machine Learning Research 12:2825-2830 (2011).
+
+  - lifelines (survival_analysis) — Kaplan-Meier, log-rank test, numbers at
+    risk, Cox proportional hazards and the proportional-hazards test.
+    MIT. https://github.com/CamDavidsonPilon/lifelines
+    Cite: Davidson-Pilon C., "lifelines: survival analysis in Python", Journal
+    of Open Source Software 4(40):1317 (2019).
+
+  - tableone (table_one) — Table 1 of patient characteristics with group tests.
+    MIT. https://github.com/tompollard/tableone
+    Cite: Pollard T.J., Johnson A.E.W., Raffa J.D., Mark R.G., "tableone: An
+    open source Python package for producing summary statistics for research
+    papers", JAMIA Open 1(1):26-31 (2018).
 
   - dcurves (diagnostic_performance) — decision curve analysis (net benefit).
     Apache-2.0. https://github.com/ddsjoberg/dcurves
