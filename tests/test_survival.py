@@ -57,3 +57,32 @@ def test_text_event_without_event_values_asks_for_them(tmp_path: Path) -> None:
     """A text event column is never guessed."""
     with pytest.raises(ValueError, match="event_values"):
         survival_analysis(_table(tmp_path), tmp_path / "out", duration="days", event="status")
+
+
+def test_censored_rows_without_time_name_the_censor_column(tmp_path: Path) -> None:
+    """Without censor_duration the censored rows drop out; the note names the column."""
+    res = survival_analysis(
+        _table(tmp_path),
+        tmp_path / "out",
+        duration="days",
+        event="status",
+        event_values=["Deceased"],
+        groups="grp",
+    )
+    assert res["n"] == 6
+    warning = next(n for n in res["notes"] if n.startswith("WARNING"))
+    assert "3 censored rows" in warning
+    assert "censor" in warning.split("probably in", 1)[1]
+
+
+def test_no_warning_when_the_censor_column_is_used(tmp_path: Path) -> None:
+    """With censor_duration given there is nothing to warn about."""
+    res = survival_analysis(
+        _table(tmp_path),
+        tmp_path / "out",
+        duration="days",
+        event="status",
+        event_values=["Deceased"],
+        censor_duration="censor",
+    )
+    assert not any(n.startswith("WARNING") for n in res["notes"])
