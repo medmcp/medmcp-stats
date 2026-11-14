@@ -9,6 +9,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `adjust_pvalues`: correct one family of p-values (Benjamini-Hochberg default,
+  Benjamini-Yekutieli, Holm, Bonferroni) with statsmodels `multipletests`, from a
+  results-table column or a list; reports how many tests survive and writes the
+  table with `p_adjusted` and `significant`. P-values given only as bounds
+  (`<0.001`) are refused rather than dropped, since dropping them shrinks the family.
+- `forest_plot`: draw estimates with their confidence intervals from a results
+  table (the cohort stack's regression CSV, a lifelines Cox summary), with the null
+  line at 0 or at 1 on a log axis; flags an estimate that lies outside its interval
+  (log coefficient next to exponentiated limits). No statistic is computed.
 - `survival_analysis`: Kaplan-Meier from a table, with median survival and its 95% CI
   per group, the log-rank test and the curve with numbers at risk (PNG, SVG, PDF),
   all from lifelines. The event column may be text (`event_values`), and censored

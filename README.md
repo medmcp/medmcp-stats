@@ -47,6 +47,8 @@ every call is gated behind an explicit user approval.
 | `make_figure` | Box, violin, strip, swarm, bar, point, scatter, line, histogram, KDE, ECDF, Q-Q, correlation heatmap, Bland-Altman; optional significance brackets, regression line, correlation label. | table, kind, columns, statistics and style options | PNG + SVG + PDF, recipe, caption, bracket statistics |
 | `restyle_figure` | Re-draw a figure with new colours, labels, order, size, font, error bars or marks. | recipe path, changes | new version of the figure |
 | `survival_analysis` | Kaplan-Meier median survival (95% CI) per group, log-rank test, and the curve with numbers at risk (lifelines). Events may be text (`event_values=["Deceased"]`); censored rows may keep their time in another column (`censor_duration`). | table, duration, event, groups | `km_*.{png,svg,pdf}`, `km_*_summary.csv` |
+| `adjust_pvalues` | Benjamini-Hochberg or Benjamini-Yekutieli FDR, Holm or Bonferroni correction of one family of p-values (statsmodels `multipletests`); how many survive. Bounds such as `<0.001` are refused, not dropped. | results table + p column, or a list of p-values; method | adjusted p per test, counts + CSV |
+| `forest_plot` | Forest plot drawn from the estimates and CIs already in a results table (regression CSV, Cox summary); null line at 0, or at 1 on a log axis for ratios. Computes nothing. | results table, estimate / CI / label columns (found by usual names) | `forest_*.{png,svg,pdf}`, caption |
 
 ### Typical workflow
 
