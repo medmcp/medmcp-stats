@@ -16,6 +16,7 @@ from medmcp_stats.tools.analysis import (
     describe_table,
 )
 from medmcp_stats.tools.figures import make_figure, restyle_figure
+from medmcp_stats.tools.reporting import adjust_pvalues, forest_plot
 from medmcp_stats.tools.survival import survival_analysis
 
 mcp = FastMCP("medmcp-stats")
@@ -28,6 +29,8 @@ mcp.add_tool(contingency_test)
 mcp.add_tool(make_figure)
 mcp.add_tool(restyle_figure)
 mcp.add_tool(survival_analysis)
+mcp.add_tool(adjust_pvalues)
+mcp.add_tool(forest_plot)
 
 
 def server_config() -> dict[str, object]:

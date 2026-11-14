@@ -35,6 +35,15 @@ compatibility: Requires the medmcp-stats MCP server (console script medmcp-stats
 6. Follow the `_render` field of every result. Offer the `caption` and
    `report_sentence` as drafts the user should check, not as final text.
 
+## Paper-level questions
+
+- "Which of these associations survive multiple testing?" → `adjust_pvalues` on the
+  results table's p-value column. All p-values given are one family: leave out the
+  intercept and a pre-specified primary outcome with `where`. Never re-correct
+  post-hoc p-values from `compare_groups`.
+- "Forest plot of the model" → `forest_plot` on a results table (estimates + CIs). It
+  draws, it does not fit: run the regression or Cox model first.
+
 ## Data layouts
 
 - **Long**: one row per measurement; `y` = outcome, `x` = group column. Repeated
