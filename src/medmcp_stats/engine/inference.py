@@ -79,6 +79,7 @@ _PARAMETRIC = {"ttest", "welch", "paired_ttest", "anova", "welch_anova", "rm_ano
 # ANOVA; the skew is used instead.
 _LARGE_N = 50
 _MAX_ABS_SKEW = 1.0
+_MIN_N_SKEW = 8
 ALPHA = 0.05
 
 
@@ -922,7 +923,8 @@ def contingency(
 def describe_table(frame: pd.DataFrame, max_levels: int = 12) -> pd.DataFrame:
     """One row per column: type, missing values, and a summary.
 
-    Numeric columns get mean, SD, median, IQR and range. Categorical columns with
+    Numeric columns get mean, SD, median, IQR, range and the sample skewness
+    (scipy ``skew`` with ``bias=False``, from 8 values on). Categorical columns with
     at most *max_levels* levels list their counts; columns with more distinct text
     values are reported as identifier-like, without listing values.
     """
@@ -936,6 +938,7 @@ def describe_table(frame: pd.DataFrame, max_levels: int = 12) -> pd.DataFrame:
             "column": str(col),
             "n": int(series.notna().sum()),
             "missing": n_missing,
+            "missing_pct": 100 * n_missing / len(series) if len(series) else 0.0,
             "unique": int(series.nunique(dropna=True)),
         }
         if is_numeric:
@@ -950,6 +953,11 @@ def describe_table(frame: pd.DataFrame, max_levels: int = 12) -> pd.DataFrame:
                     "q3": float(v.quantile(0.75)),
                     "min": float(cast("float", v.min())),
                     "max": float(cast("float", v.max())),
+                    "skewness": (
+                        float(stats.skew(v.to_numpy(dtype=float), bias=False))
+                        if len(v) >= _MIN_N_SKEW
+                        else None
+                    ),
                     "levels": "",
                 }
             )

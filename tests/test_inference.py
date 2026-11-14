@@ -275,3 +275,14 @@ def test_describe_flags_identifiers_without_listing_them() -> None:
     assert "P1" not in str(table.loc["id", "levels"])
     assert table.loc["sex", "levels"] == "F: 15; M: 15"
     assert table.loc["age", "median"] == pytest.approx(14.5)
+
+
+def test_describe_reports_missing_percentage_and_skewness() -> None:
+    """Missing share per column and scipy's bias-corrected skewness for numbers."""
+    from scipy import stats as sps
+
+    values = np.exp(np.random.default_rng(0).normal(0, 1, 40))
+    frame = pd.DataFrame({"volume": values, "few": [1.0, np.nan] + [2.0] * 38})
+    table = inference.describe_table(frame).set_index("column")
+    assert table.loc["volume", "skewness"] == pytest.approx(sps.skew(values, bias=False))
+    assert table.loc["few", "missing_pct"] == pytest.approx(2.5)

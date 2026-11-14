@@ -54,8 +54,9 @@ def describe_table(
     """Summarise every column of a CSV/TSV/Excel table: type, missing values, summary.
 
     Use this first on a new table to see the column names, which columns are
-    numeric or categorical, and how much is missing. Numeric columns get mean,
-    SD, median, IQR and range; categorical ones their level counts. Text columns
+    numeric or categorical, and how much is missing; it is also the data-quality
+    (missingness) report of a clinical table. Numeric columns get mean, SD,
+    median, IQR, range and skewness; categorical ones their level counts. Text columns
     with many distinct values (names, ids) are flagged, never listed.
 
     Args:
@@ -80,9 +81,11 @@ def describe_table(
         table_notes=table_notes(frame),
         _render=(
             "DISPLAY RULES — follow exactly:\n"
-            "Show a compact table: column, type, n, missing, and the summary (median [IQR] "
-            "for numeric, level counts for categorical). Point out columns with many "
-            "missing values and columns that look ordinal (few distinct values).\n"
+            "Show a compact table: column, type, n, missing (and missing_pct), and the "
+            "summary (median [IQR] for numeric, level counts for categorical). Point out "
+            "columns with many missing values, columns that look ordinal (few distinct "
+            "values) and clearly skewed ones (|skewness| > 1: prefer median [IQR] and "
+            "non-parametric tests, or a log scale). These are hints; the user chooses.\n"
             + PRIVACY
             + "\n"
             + TABLE_NOTES_RULE
