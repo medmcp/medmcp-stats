@@ -1,78 +1,101 @@
-"""Impute missing values in a cohort's numeric features (scikit-learn).
+"""Impute missing values in a table's numeric columns (scikit-learn).
 
 Imputation changes the data, so it is an explicit, user-approved step that reports
-how many values it filled per variable. Operates on the numeric features (the
-columns analysis tools read); categorical gaps are out of scope.
+how many values it filled per column. The values come from scikit-learn's
+``SimpleImputer`` (mean, median, most frequent) or ``KNNImputer`` (mean of the k
+nearest rows by nan-Euclidean distance over the imputed columns, unscaled).
+Categorical gaps are out of scope.
 """
 
 from __future__ import annotations
 
+from dataclasses import dataclass, field
 from typing import Literal, cast
 
-import anndata as ad
 import numpy as np
 import pandas as pd
 from sklearn.impute import KNNImputer, SimpleImputer
 
+from medmcp_stats.engine.data import looks_like_id, resolve_column
+
 ImputeMethod = Literal["mean", "median", "most_frequent", "knn"]
 
+METHOD_NAMES: dict[str, str] = {
+    "mean": "mean imputation",
+    "median": "median imputation",
+    "most_frequent": "most-frequent-value imputation",
+    "knn": "k-nearest-neighbour imputation",
+}
 
-def impute_cohort(
-    adata: ad.AnnData,
+
+@dataclass
+class Imputation:
+    """The imputed table and how many values were filled per column."""
+
+    frame: pd.DataFrame
+    filled: dict[str, int]
+    columns: list[str]
+    notes: list[str] = field(default_factory=lambda: [])
+
+
+def impute_table(
+    frame: pd.DataFrame,
     *,
     method: ImputeMethod = "median",
-    variables: list[str] | None = None,
+    columns: list[str] | None = None,
     n_neighbors: int = 5,
-) -> tuple[ad.AnnData, dict[str, int]]:
+) -> Imputation:
     """Impute missing numeric values and report how many were filled.
 
     Args:
-        adata: The cohort.
-        method: ``"mean"``, ``"median"``, ``"most_frequent"``, or ``"knn"``.
-        variables: Numeric features to impute (default: all numeric features).
+        frame: The table.
+        method: ``"mean"``, ``"median"``, ``"most_frequent"`` or ``"knn"``.
+        columns: Numeric columns to impute (default: every numeric column except
+            identifier columns). With ``knn`` these columns are also the ones the
+            neighbours are found on.
         n_neighbors: Neighbours for ``"knn"``.
 
     Returns:
-        ``(imputed_cohort, filled)`` where ``filled`` maps each variable to the
-        number of values imputed.
+        An :class:`Imputation`.
 
     Raises:
-        KeyError: If a named variable is absent.
-        ValueError: If no numeric features are targeted.
+        KeyError: If a named column is absent.
+        ValueError: If no numeric column is left to impute.
     """
-    obs = cast("pd.DataFrame", adata.obs)
-    numeric_features = {str(name) for name in adata.var_names}
-    targets = list(variables) if variables is not None else sorted(numeric_features)
-    for variable in targets:
-        if variable not in obs.columns:
-            raise KeyError(f"variable {variable!r} not in cohort columns: {list(obs.columns)}")
-    targets = [v for v in targets if v in numeric_features]
+    if method not in METHOD_NAMES:
+        raise ValueError(f"method must be one of {list(METHOD_NAMES)}")
+    notes: list[str] = []
+    if columns is None:
+        targets = [
+            str(c)
+            for c in frame.columns
+            if pd.api.types.is_numeric_dtype(frame[c]) and not looks_like_id(frame, str(c))
+        ]
+    else:
+        targets = [resolve_column(frame, c) for c in columns]
+        text = [c for c in targets if not pd.api.types.is_numeric_dtype(frame[c])]
+        if text:
+            notes.append(f"Not imputed (not numeric): {', '.join(text)}.")
+        targets = [c for c in targets if c not in text]
+    empty = [c for c in targets if bool(frame[c].isna().all())]
+    if empty:
+        notes.append(f"Not imputed (no values at all): {', '.join(empty)}.")
+        targets = [c for c in targets if c not in empty]
     if not targets:
-        raise ValueError("no numeric features to impute")
+        raise ValueError("no numeric column to impute")
 
     numeric = pd.DataFrame(
-        {v: cast("pd.Series", pd.to_numeric(obs[v], errors="coerce")) for v in targets}
+        {c: cast("pd.Series", pd.to_numeric(frame[c], errors="coerce")) for c in targets}
     )
-    before = {v: int(cast("pd.Series", numeric[v]).isna().sum()) for v in targets}
-
+    before = {c: int(numeric[c].isna().sum()) for c in targets}
     imputer = (
         KNNImputer(n_neighbors=n_neighbors) if method == "knn" else SimpleImputer(strategy=method)
     )
-    filled_array = imputer.fit_transform(numeric)
+    filled_array = np.asarray(imputer.fit_transform(numeric), dtype=float)
 
-    imputed = adata.copy()
-    for index, variable in enumerate(targets):
-        imputed.obs[variable] = filled_array[:, index]
-    # Keep X in sync with the imputed obs numeric features.
-    feature_order = [str(name) for name in imputed.var_names]
-    rebuilt = pd.DataFrame(
-        {
-            feature: cast("pd.Series", pd.to_numeric(imputed.obs[feature], errors="coerce"))
-            for feature in feature_order
-        }
-    )
-    imputed.X = rebuilt.to_numpy(dtype=float)
-
-    after = {v: int(np.isnan(filled_array[:, i]).sum()) for i, v in enumerate(targets)}
-    filled = {v: before[v] - after[v] for v in targets}
-    return imputed, filled
+    imputed = frame.copy()
+    for index, column in enumerate(targets):
+        imputed[column] = filled_array[:, index]
+    after = {c: int(np.isnan(filled_array[:, i]).sum()) for i, c in enumerate(targets)}
+    filled = {c: before[c] - after[c] for c in targets}
+    return Imputation(frame=imputed, filled=filled, columns=targets, notes=notes)

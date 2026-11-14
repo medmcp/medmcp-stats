@@ -1,75 +1,95 @@
-"""Tool: impute missing numeric values in a cohort."""
+"""Tool: impute missing numeric values in a table."""
 
 from __future__ import annotations
 
 from pathlib import Path
-from typing import Literal, TypedDict
+from typing import TypedDict
+
+from medmcp_stats.engine.data import output_file
+from medmcp_stats.engine.impute import METHOD_NAMES, ImputeMethod, impute_table
+from medmcp_stats.tools._common import PRIVACY, TABLE_NOTES_RULE, load, table_notes, write_csv
 
 
 class ImputeResult(TypedDict):
-    """Result of imputing a cohort.
+    """An imputed copy of the table.
 
     Attributes:
-        anndata_path: Absolute path to the imputed cohort ``.h5ad``.
-        method: The imputation method used.
-        filled: Variable -> number of values imputed (only where > 0).
+        imputed_path: The table with the imputed values (CSV); pass it as
+            ``table_path`` to the next tool.
+        method: The imputation method, as written in a paper.
+        n_rows: Rows in the imputed table (after filtering).
+        columns: The columns imputed.
+        filled: Column -> number of values imputed (only where > 0).
         total_filled: Total values imputed.
+        notes: Columns not imputed and why.
+        table_notes: How the table was read.
         _render: Mandatory display instructions for this result.
     """
 
-    anndata_path: str
+    imputed_path: str
     method: str
+    n_rows: int
+    columns: list[str]
     filled: dict[str, int]
     total_filled: int
+    notes: list[str]
+    table_notes: list[str]
     _render: str
 
 
 def impute(
-    anndata_path: Path,
+    table_path: Path,
     output_dir: Path,
-    method: Literal["mean", "median", "most_frequent", "knn"] = "median",
-    variables: list[str] | None = None,
+    method: ImputeMethod = "median",
+    columns: list[str] | None = None,
     n_neighbors: int = 5,
+    where: list[str] | None = None,
+    sheet: str | None = None,
+    filename: str | None = None,
 ) -> ImputeResult:
-    """Impute missing numeric values in the cohort (scikit-learn).
+    """Fill missing numeric values in a table (scikit-learn) and write an imputed copy.
 
-    Imputation changes the data — propose it explicitly and report what was filled.
-    For skewed clinical variables, ``median`` is usually safer than ``mean``;
-    ``knn`` borrows from similar subjects.
+    Imputation changes the data: propose it explicitly, and only when the user
+    agrees. ``median`` is usually safer than ``mean`` for skewed clinical values;
+    ``knn`` takes the mean of the most similar rows (on the imputed columns,
+    unscaled). The original table is not changed; the imputed copy is written to
+    ``output_dir`` and is the ``table_path`` for the analysis that follows. With
+    ``where`` only the matching rows are imputed and written.
 
     Args:
-        anndata_path: Absolute path to the cohort ``.h5ad``.
-        output_dir: Workspace directory for the imputed ``.h5ad``. Writing outside
-            it is not permitted.
-        method: ``"mean"``, ``"median"``, ``"most_frequent"``, or ``"knn"``.
-        variables: Numeric features to impute (default: all numeric features).
-        n_neighbors: Neighbours for ``"knn"``.
+        table_path: Absolute path to the table.
+        output_dir: Workspace directory for the imputed CSV.
+        method: ``median``, ``mean``, ``most_frequent`` or ``knn``.
+        columns: Numeric columns to impute (default: all numeric columns except
+            identifier columns).
+        n_neighbors: Neighbours for ``knn``.
+        where: Row filters.
+        sheet: Excel sheet name.
+        filename: Output file stem (default ``<table>_imputed``).
 
     Returns:
-        An :class:`ImputeResult` describing what was filled.
+        An :class:`ImputeResult`.
     """
-    # Imported here, not at module scope: this pulls in ehrapy/anndata/pandas, and
-    # importing it eagerly makes every stack-discovery handshake pay the full cost.
-    from medmcp_cohort.engine import impute_cohort, load_anndata, save_anndata
-
-    adata = load_anndata(anndata_path)
-    imputed, filled = impute_cohort(
-        adata, method=method, variables=variables, n_neighbors=n_neighbors
-    )
-    dest = save_anndata(imputed, Path(output_dir) / f"{Path(anndata_path).stem}_imputed.h5ad")
-    nonzero = {variable: count for variable, count in filled.items() if count > 0}
+    frame = load(table_path, sheet, where)
+    res = impute_table(frame, method=method, columns=columns, n_neighbors=n_neighbors)
+    dest = output_file(output_dir, filename, f"{Path(table_path).stem}_imputed", ".csv")
+    nonzero = {column: count for column, count in res.filled.items() if count > 0}
     return ImputeResult(
-        anndata_path=str(dest),
-        method=method,
+        imputed_path=write_csv(res.frame, dest),
+        method=METHOD_NAMES[method] + (f" (k = {n_neighbors})" if method == "knn" else ""),
+        n_rows=len(res.frame),
+        columns=res.columns,
         filled=nonzero,
-        total_filled=sum(filled.values()),
+        total_filled=sum(res.filled.values()),
+        notes=res.notes,
+        table_notes=table_notes(frame),
         _render=(
             "DISPLAY RULES — follow exactly:\n"
-            "Report the method, total_filled, and the per-variable filled counts. Make "
-            "clear that values were imputed (not measured), and that downstream results "
-            "depend on this choice.\n"
-            "Report only aggregate counts, never row-level subject values.\n"
-            "NEXT ACTION: continue the analysis on the imputed cohort, or try a different "
-            "method and compare."
+            "Report the method, total_filled and the filled count per column, and relay "
+            "the notes. Say clearly that these values are imputed, not measured, and "
+            "that results computed on imputed_path depend on this choice; a paper must "
+            "state it.\n" + PRIVACY + "\n" + TABLE_NOTES_RULE + "\n"
+            "NEXT ACTION: continue the analysis with imputed_path as table_path, or "
+            "compare with the complete-case result on the original table."
         ),
     )

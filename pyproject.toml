@@ -37,12 +37,13 @@ dependencies = [
     # Tests with effect sizes, Welch/RM ANOVA, Tukey, Games-Howell. 0.7 renamed the
     # result columns (p-val -> p_val), which the engine reads by name.
     "pingouin>=0.7",
-    "statsmodels>=0.14",      # multiple-comparison correction
+    "statsmodels>=0.14",      # regression (OLS, logistic, ordinal, mixed), corrections
     "scikit-posthocs>=0.9",   # Dunn's test after Kruskal-Wallis
     "openpyxl>=3.1",          # read .xlsx tables
-    "lifelines>=0.29",        # Kaplan-Meier, log-rank, numbers at risk (MIT)
-    "scikit-learn>=1.5",      # confusion matrix, ROC/AUC, calibration, Brier (BSD-3)
+    "lifelines>=0.29",        # Kaplan-Meier, log-rank, Cox PH, numbers at risk (MIT)
+    "scikit-learn>=1.5",      # ROC/AUC, calibration, Brier, imputation (BSD-3)
     "dcurves>=1.1",           # decision curve analysis (Apache-2.0)
+    "tableone>=0.9",          # Table 1 (MIT)
 ]
 
 [project.scripts]

@@ -7,13 +7,16 @@ from medmcp_stats.server import mcp
 
 EXPECTED_TOOLS = {
     "describe_table",
+    "table_one",
     "check_assumptions",
     "compare_groups",
     "correlate",
     "contingency_test",
+    "regress",
     "make_figure",
     "restyle_figure",
     "survival_analysis",
+    "impute",
     "adjust_pvalues",
     "forest_plot",
     "power_analysis",

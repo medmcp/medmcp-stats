@@ -165,6 +165,11 @@ def read_table(path: str | Path, sheet: str | None = None) -> pd.DataFrame:
         ValueError: If the format is not supported or the table is empty.
     """
     p = Path(path)
+    if p.suffix.lower() == ".h5ad":
+        raise ValueError(
+            f"{p.name} is a medmcp-cohort cohort file, not a table; run export_cohort "
+            "(without scans_dir) on it and pass the clinical_path it returns"
+        )
     if not p.is_file():
         raise FileNotFoundError(f"table not found: {p}")
     raw = _read_raw(p, sheet)
@@ -325,6 +330,19 @@ def apply_where(frame: pd.DataFrame, where: Sequence[str] | None) -> pd.DataFram
     if kept.empty:
         raise ValueError(f"no rows left after filtering with {list(where)}")
     return kept
+
+
+_ID_NAME = re.compile(r"(^|[^a-z])(id|ids|pid|mrn|patient|subject|case)([^a-z]|$)", re.I)
+
+
+def looks_like_id(frame: pd.DataFrame, column: str) -> bool:
+    """Whether *column* identifies rows (a patient or subject id) rather than measuring.
+
+    Its name says id, patient, subject or case, and no value repeats. Such a
+    column is left out of summaries and imputation even when it is numeric.
+    """
+    series = cast("pd.Series", frame[column]).dropna()
+    return bool(_ID_NAME.search(str(column))) and series.nunique() == len(series) > 0
 
 
 def numeric(frame: pd.DataFrame, column: str) -> pd.Series:

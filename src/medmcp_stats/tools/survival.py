@@ -1,10 +1,11 @@
-"""Tool: Kaplan-Meier survival from a table, with the curve."""
+"""Tool: Kaplan-Meier survival from a table, with the curve, and a Cox model."""
 
 from __future__ import annotations
 
 from pathlib import Path
 from typing import TypedDict
 
+from medmcp_stats.engine.cox import fit_cox
 from medmcp_stats.engine.data import output_file
 from medmcp_stats.engine.survival import fit_survival, plot_survival, survival_data
 from medmcp_stats.tools._common import (
@@ -20,7 +21,7 @@ from medmcp_stats.tools._common import (
 
 
 class SurvivalResult(TypedDict):
-    """Kaplan-Meier estimates, the log-rank test, and the curve.
+    """Kaplan-Meier estimates, the log-rank test, the curve, and optionally a Cox model.
 
     Attributes:
         n: Rows used.
@@ -34,7 +35,12 @@ class SurvivalResult(TypedDict):
         files: The curve as PNG, SVG and PDF.
         summary_path: The summary as CSV.
         caption: Draft figure legend.
-        notes: How events and censoring were derived and which rows were left out.
+        cox: The Cox model (None unless requested): n, events, and per term the
+            hazard ratio with its 95% CI, p-value and proportional-hazards test p.
+        cox_path: The Cox table as CSV (``covariate, hazard_ratio, ci_low,
+            ci_high, coef, p_value, ph_test_p``), readable by ``forest_plot``.
+        notes: How events and censoring were derived, which rows were left out,
+            reference levels and Cox caveats.
         table_notes: How the table was read.
         _render: Mandatory display instructions for this result.
     """
@@ -49,6 +55,8 @@ class SurvivalResult(TypedDict):
     files: dict[str, str]
     summary_path: str
     caption: str
+    cox: dict[str, object] | None
+    cox_path: str | None
     notes: list[str]
     table_notes: list[str]
     _render: str
@@ -62,13 +70,15 @@ def survival_analysis(
     event_values: list[str] | None = None,
     censor_duration: str | None = None,
     groups: str | None = None,
+    covariates: list[str] | None = None,
+    cox: bool = False,
     where: list[str] | None = None,
     sheet: str | None = None,
     time_unit: str = "days",
     title: str | None = None,
     filename: str | None = None,
 ) -> SurvivalResult:
-    """Kaplan-Meier survival from a table: median survival, log-rank test, and the curve.
+    """Survival from a table: Kaplan-Meier median, log-rank test, curve, and Cox hazard ratios.
 
     Use this for "median overall survival", "do group A live longer", "Kaplan-Meier
     curve". Works on the table directly (CSV/TSV/Excel). The event column may be
@@ -79,6 +89,13 @@ def survival_analysis(
     Restrict to the groups to compare with ``where``, e.g.
     ``["MGMT in Methylated, Unmethylated"]``.
 
+    For hazard ratios ("adjusted for age", "hazard ratio of MGMT") a Cox
+    proportional-hazards model is fitted on the same rows when ``covariates`` are
+    given or ``cox=True``: the ``groups`` column (against its first level) and the
+    covariates (numeric as they are, text against its first level). Each hazard
+    ratio comes with lifelines' proportional-hazards test. All estimates from
+    lifelines.
+
     Args:
         table_path: Absolute path to the table.
         output_dir: Workspace directory for the curve and the summary CSV.
@@ -87,7 +104,10 @@ def survival_analysis(
         event_values: Values of ``event`` that mean the event happened.
         censor_duration: Column with the follow-up time of censored rows, used
             where ``duration`` is empty for them.
-        groups: Column to compare (one curve per value, log-rank test).
+        groups: Column to compare (one curve per value, log-rank test; a term of
+            the Cox model).
+        covariates: Columns to adjust for in a Cox model (implies ``cox``).
+        cox: Fit a Cox model even without covariates (hazard ratio of ``groups``).
         where: Row filters, e.g. ``["MGMT in Methylated, Unmethylated"]``.
         sheet: Excel sheet name.
         time_unit: Unit of the time columns, for the axis label.
@@ -105,12 +125,31 @@ def survival_analysis(
         event_values=event_values,
         censor_duration=censor_duration,
         groups=groups,
+        covariates=covariates,
     )
     fit = fit_survival(data)
     stem_name = filename or f"km_{duration}" + (f"_by_{groups}" if groups else "")
     stem = output_file(output_dir, None, stem_name, "")
     files = plot_survival(fit, stem, time_label=f"Time ({time_unit})", title=title)
     summary_path = write_csv(fit.summary, stem.with_name(f"{stem.name}_summary.csv"))
+    cox_result: dict[str, object] | None = None
+    cox_path: str | None = None
+    if cox or covariates:
+        covs = [str(c) for c in data.columns if c not in ("dur", "ev", "grp")]
+        cox_fit = fit_cox(data, covariates=covs, group=groups)
+        notes += cox_fit.notes
+        cox_path = write_csv(cox_fit.summary, stem.with_name(f"{stem.name}_cox.csv"))
+        terms = records(cox_fit.summary, 4)
+        for row, p, ph in zip(
+            terms,
+            cox_fit.summary["p_value"].tolist(),
+            cox_fit.summary["ph_test_p"].tolist(),
+            strict=True,
+        ):
+            row["p_value"] = num(p, 12)
+            row["p_text"] = p_text(float(p))
+            row["ph_test_p"] = num(ph, 4)
+        cox_result = {"n": cox_fit.n, "events": cox_fit.events, "terms": terms}
     caption = (
         "Kaplan-Meier estimate of survival"
         + (f" by {groups}" if groups else "")
@@ -129,6 +168,8 @@ def survival_analysis(
         files=files,
         summary_path=summary_path,
         caption=caption,
+        cox=cox_result,
+        cox_path=cox_path,
         notes=notes,
         table_notes=table_notes(frame),
         _render=(
@@ -140,10 +181,13 @@ def survival_analysis(
             "legend. A log-rank test compares whole curves; it does not adjust for "
             "other factors. If a note starts with WARNING and names a censor_duration "
             "column, run again with it before answering.\n"
-            + PRIVACY
-            + "\n"
-            + TABLE_NOTES_RULE
-            + "\n"
-            "NEXT ACTION: offer a different grouping or restricting the rows."
+            "If cox is present: give its n and events, then per term the hazard ratio "
+            "with 95% CI and p_text, read as the multiplicative change in the hazard "
+            "(per unit, or against the reference level), holding the other terms fixed. "
+            "Relay the notes about events per coefficient and the proportional-hazards "
+            "test.\n" + PRIVACY + "\n" + TABLE_NOTES_RULE + "\n"
+            "NEXT ACTION: offer a different grouping, restricting the rows, a Cox model "
+            "adjusting for covariates, or a forest plot of the hazard ratios "
+            "(forest_plot on cox_path)."
         ),
     )
