@@ -232,6 +232,8 @@ class CompareResult(TypedDict):
         p_value: The p-value.
         p_text: The p-value as written in a paper.
         effect_size: Name and value.
+        mean_difference: Mean of the first group minus the second, the estimate
+            the CI belongs to (t-tests), with the direction and unit.
         mean_difference_ci95: 95 % CI of the mean difference (t-tests).
         groups: Per-group descriptives (n, mean, SD, SEM, median, IQR, range).
         posthoc: Pairwise comparisons (three or more groups).
@@ -252,6 +254,7 @@ class CompareResult(TypedDict):
     p_value: float
     p_text: str
     effect_size: dict[str, object]
+    mean_difference: dict[str, object] | None
     mean_difference_ci95: list[float | None] | None
     groups: list[dict[str, object]]
     posthoc: list[dict[str, object]]
@@ -290,9 +293,13 @@ def _sentence(res: inference.Comparison, subject: str, scope: str) -> str:
             )
     verb = "differed" if res.p_value < inference.ALPHA else "did not differ significantly"
     summary = "mean ± SD" if parametric else "median [IQR]"
+    diff = ""
+    if res.mean_difference is not None and res.mean_difference_ci is not None:
+        lo, hi = res.mean_difference_ci
+        diff = f"mean difference {res.mean_difference:.2f} (95% CI {lo:.2f} to {hi:.2f}), "
     return (
         f"{subject} {verb}{scope} ({res.test_name}, {stat}, {p_text(res.p_value)}, "
-        f"{res.effect_name} = {res.effect_size:.2f}); {summary}: " + "; ".join(parts) + "."
+        f"{diff}{res.effect_name} = {res.effect_size:.2f}); {summary}: " + "; ".join(parts) + "."
     )
 
 
@@ -398,6 +405,15 @@ def compare_groups(
         p_value=res.p_value,
         p_text=p_text(res.p_value),
         effect_size={"name": res.effect_name, "value": num(res.effect_size, 3)},
+        mean_difference=(
+            {
+                "estimate": num(res.mean_difference, 4),
+                "direction": f"{gd.order[0]} minus {gd.order[1]}",
+                "unit": f"the unit of {subject_text}",
+            }
+            if res.mean_difference is not None and len(gd.order) == 2
+            else None
+        ),
         mean_difference_ci95=[num(c, 4) for c in ci] if ci else None,
         groups=records(res.groups, 3),
         posthoc=records(res.posthoc) if res.posthoc is not None else [],
@@ -418,7 +434,17 @@ def compare_groups(
         _render=(
             "DISPLAY RULES — follow exactly:\n"
             "State the test and why it was used, then statistic, p_text and effect size. "
-            "Show the per-group table (n, mean ± SD or median [IQR]). With post-hoc results, "
+            "Show the per-group table (n, mean ± SD or median [IQR]). For two groups never "
+            "stop at the p-value: give the size of the difference — the mean_difference "
+            "with its direction and mean_difference_ci95 in the variable's unit (t-tests), "
+            "or the medians — and the effect size by name (Cohen's d, rank-biserial r), "
+            "and say how large it is in plain words. Cohen's 0.2 / 0.5 / 0.8 (d) and "
+            "0.1 / 0.3 / 0.5 (r) are conventions, not rules; with large samples a tiny "
+            "difference is significant, so say when a significant difference is "
+            "negligible (e.g. d below 0.2, or about one year of age) and leave clinical "
+            "relevance to the user. If the groups differ in composition (e.g. sex-specific "
+            "diagnoses, different sites or disease types), say the difference may be "
+            "confounded and offer regress to adjust. With post-hoc results, "
             "list each pair with its adjusted p-value. Relay every advisory verbatim. Offer "
             "the report_sentence as a draft for the manuscript.\n"
             + PRIVACY

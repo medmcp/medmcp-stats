@@ -8,6 +8,11 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
+from typing import cast
+
+import pandas as pd
+import pingouin as pg
+import pytest
 
 from medmcp_stats.tools.analysis import (
     check_assumptions,
@@ -64,6 +69,25 @@ def test_compare_groups_with_filter(ms_table: Path, out: Path) -> None:
     """Filters narrow the rows before testing."""
     result = compare_groups(ms_table, out, "age", "subtype", where=["sex == F"], method="anova")
     assert sum(g["n"] for g in result["groups"]) < 90  # type: ignore[misc]
+
+
+def test_compare_groups_two_groups_gives_mean_difference(ms_table: Path, out: Path) -> None:
+    """A t-test reports the mean difference its pingouin CI belongs to, with direction."""
+    result = compare_groups(ms_table, out, "age", "sex", method="welch")
+    _json_safe(result)
+    frame = pd.read_csv(ms_table)
+    f, m = frame.loc[frame["sex"] == "F", "age"], frame.loc[frame["sex"] == "M", "age"]
+    md = result["mean_difference"]
+    assert md is not None and md["direction"] == "F minus M"
+    assert md["estimate"] == pytest.approx(f.mean() - m.mean(), abs=1e-4)
+    ref = pg.ttest(f, m, correction=cast("str", True))  # stubs type it as str
+    ci = result["mean_difference_ci95"]
+    assert ci is not None
+    assert ci[0] == pytest.approx(float(ref["CI95"].iloc[0][0]), abs=1e-2)
+    assert "mean difference" in result["report_sentence"]
+    assert "negligible" in result["_render"] and "confounded" in result["_render"]
+    mw = compare_groups(ms_table, out, "age", "sex", method="mannwhitney")
+    assert mw["mean_difference"] is None
 
 
 def test_correlate(ms_table: Path) -> None:

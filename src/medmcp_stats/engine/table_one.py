@@ -15,7 +15,7 @@ from typing import cast
 import pandas as pd
 from tableone import TableOne
 
-from medmcp_stats.engine.data import as_category, looks_like_id, resolve_column
+from medmcp_stats.engine.data import as_category, looks_like_id, resolve_column, unknown_labels
 
 _MAX_CATEGORICAL_LEVELS = 20
 
@@ -98,6 +98,16 @@ def table_one(
     nonnormal = [resolve_column(data, c) for c in nonnormal or []]
     for column in categorical:
         data[column] = as_category(cast("pd.Series", data[column]))
+        unknown = unknown_labels(cast("pd.Series", data[column]))
+        if unknown:
+            labels = ", ".join(repr(u) for u in unknown)
+            notes.append(
+                f"{column}: {labels} kept as a category of its own (a row in the table"
+                + (" and part of its test" if group is not None else "")
+                + "), not counted as missing. To leave those patients out instead, "
+                f"filter with where=['{column} != {unknown[0]}'] (this drops the rows "
+                "from the whole table)."
+            )
 
     sizes: dict[str, int] = {}
     if group is not None:

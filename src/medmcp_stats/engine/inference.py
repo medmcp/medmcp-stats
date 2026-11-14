@@ -341,6 +341,8 @@ class Comparison:
             repeated-measures ANOVA when sphericity is violated).
         effect_name: Name of the effect size.
         effect_size: The effect size value.
+        mean_difference: Mean of the first group minus mean of the second (t-tests
+            only; numpy means).
         mean_difference_ci: 95 % CI of the mean difference (t-tests only).
         groups: Per-group descriptives.
         posthoc: Pairwise comparisons (more than two groups), or None.
@@ -362,6 +364,7 @@ class Comparison:
     effect_name: str
     effect_size: float
     mean_difference_ci: tuple[float, float] | None
+    mean_difference: float | None
     groups: pd.DataFrame
     posthoc: pd.DataFrame | None
     posthoc_name: str
@@ -392,6 +395,9 @@ def _two_sample(method: str, a: np.ndarray, b: np.ndarray) -> dict[str, object]:
             "effect_name": "Cohen's d",
             "effect": float(res["cohen_d"].iloc[0]),
             "ci": (float(ci[0]), float(ci[1])),
+            # The estimate pingouin's CI is built around (first minus second; for
+            # paired data the mean of the differences, which is the same number).
+            "diff": float(np.mean(a) - np.mean(b)),
         }
     if method == "mannwhitney":
         res = pg.mwu(a, b)
@@ -648,6 +654,7 @@ def compare(
         effect_name=str(res["effect_name"]),
         effect_size=float(cast("float", res["effect"])),
         mean_difference_ci=ci,
+        mean_difference=cast("float | None", res.get("diff")),
         groups=describe_groups(data),
         posthoc=table,
         posthoc_name=POSTHOC_NAMES.get(posthoc_used, ""),
