@@ -12,8 +12,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Tool annotations for a stack-agnostic core: every tool declares
   `readOnlyHint`, `destructiveHint`, `idempotentHint` and `openWorldHint`
   explicitly (reasons in `server.py`). `check_assumptions` and `correlate`
-  write nothing and are read-only; every other tool writes into `output_dir`,
-  can overwrite a file there and is marked destructive. No tool needs the
+  write nothing and are read-only; every other tool writes its own results
+  into `output_dir`. No tool is destructive: none deletes anything or writes
+  into the table it reads, and the core asks before overwriting an existing
+  output path. No tool needs the
   user's verbatim reply, so the image label declares no `requires_user_reply`.
   `tests/test_tool_annotations.py` pins every value as an MCP client lists it.
 - `where` in every tool takes text operators: `startswith`, `endswith`,

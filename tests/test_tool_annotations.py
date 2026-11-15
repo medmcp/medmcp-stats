@@ -24,7 +24,7 @@ ROOT = Path(__file__).resolve().parents[1]
 
 # Write no file at all: the only read-only tools.
 READ_ONLY = {"check_assumptions", "correlate"}
-# Write into output_dir and may overwrite a file already there.
+# Write their own results into output_dir (not destructive).
 WRITES_RESULTS = {
     "describe_table",
     "frequencies",
@@ -77,7 +77,7 @@ def test_tool_declares_all_four_hints(name: str) -> None:
     read_only = name in READ_ONLY
     assert tool.annotations.model_dump(include=_HINTS) == {
         "readOnlyHint": read_only,
-        "destructiveHint": not read_only,
+        "destructiveHint": False,
         "idempotentHint": True,
         "openWorldHint": False,
     }
