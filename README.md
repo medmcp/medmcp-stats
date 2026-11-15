@@ -21,8 +21,16 @@ series, which patients, merging imaging biomarkers onto the clinical table — i
 ## Design
 
 - **Any table, no conversion step.** Tools read the spreadsheet directly. Rows can
-  be filtered per call (`where=["sex == F", "age >= 40"]`); filters are parsed,
-  never evaluated as code.
+  be filtered per call (`where=["sex == F", "age >= 40", "participant_id
+  startswith sub-tbi"]`); filters are parsed, never evaluated as code. Operators
+  in every tool: `== != < <= > >=`, `in` / `not in`, `startswith`, `endswith`,
+  `contains`, `matches` (regex), each with `not` and an `i` prefix for any case
+  (`istartswith`), and `<column> is missing` / `is not missing`. An unknown
+  column or operator is refused with the valid ones listed.
+- **Ask, don't guess.** When a tool is unsure (a column name matching several
+  columns or none, a filter that keeps under a quarter of the rows, grouping by an
+  identifier, rows in two groups) it returns concrete `questions` for the user (or,
+  when it cannot continue, an error that carries them) instead of choosing.
 - **The user chooses the test; the tool informs.** `method="auto"` picks a test
   from normality (Shapiro-Wilk) and equal-variance (Levene) checks and says why.
   An explicit method always runs, with a non-binding advisory when the checks argue
@@ -51,7 +59,7 @@ series, which patients, merging imaging biomarkers onto the clinical table — i
 
 | Tool name | Description | Inputs | Outputs |
 |---|---|---|---|
-| `describe_table` | Column overview and data-quality report: type, missing values (n, %), numeric summary with skewness, or level counts. | table, optional filters | per-column summary + CSV |
+| `describe_table` | Column overview and data-quality report: type, missing values (n, %), numeric summary with skewness, or level counts; per group with `group_by` (a column) or `groups` (label → filter conditions, e.g. groups encoded in an id prefix). | table, optional filters, `group_by` / `groups` | per-column (per-group) summary + CSV |
 | `frequencies` | Value counts of one or more categorical columns (pandas `value_counts`): n, % of all rows and % of non-missing, most frequent first; empty cells as their own `(missing)` row; 'Unknown' / 'Not Reported' labels kept as categories and named in a note; optional `top` N (the rest pooled into one row, ties at the cut noted), `groupby` and `where`. Refuses identifier columns and the table's own folder as output. | table, columns, optional `groupby`, `top`, filters | count table + CSV |
 | `table_one` | Table 1 of patient characteristics (tableone): mean (SD), or median [Q1,Q3] for `nonnormal` columns, n (%), missing counts; by group with a p-value and the test per row. Identifier columns are left out. | table, optional `groupby`, columns, `nonnormal` | Table 1 as Markdown + CSV |
 | `check_assumptions` | Shapiro-Wilk per group (or paired differences), Levene, and the test they point to. | table, outcome, group / paired columns | normality table, recommendation |
