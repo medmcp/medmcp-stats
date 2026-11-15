@@ -491,7 +491,7 @@ def numeric(frame: pd.DataFrame, column: str) -> pd.Series:
     return values
 
 
-def _label(value: object) -> str:
+def category_label(value: object) -> str:
     """A category label: ``2.0`` reads as ``2``."""
     if isinstance(value, float) and value.is_integer():
         return str(int(value))
@@ -502,7 +502,7 @@ def as_category(series: pd.Series) -> pd.Series:
     """Return *series* as string labels (missing values stay missing)."""
 
     def convert(v: object) -> object:
-        return v if cast("bool", pd.isna(v)) else _label(v)
+        return v if cast("bool", pd.isna(v)) else category_label(v)
 
     return series.map(convert)
 

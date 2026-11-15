@@ -29,7 +29,7 @@ from lifelines.plotting import add_at_risk_counts
 from lifelines.statistics import multivariate_logrank_test
 from lifelines.utils import median_survival_times
 
-from medmcp_stats.engine.data import resolve_column
+from medmcp_stats.engine.data import category_label, resolve_column
 
 _TRUE = {"1", "1.0", "true", "yes", "y"}
 _FALSE = {"0", "0.0", "false", "no", "n"}
@@ -49,8 +49,12 @@ class SurvivalFit:
 
 
 def _text(value: object) -> str | None:
-    """A cell as stripped text, None when missing."""
-    return None if pd.isna(cast("float", value)) else str(value).strip()
+    """A cell as stripped text, None when missing; ``2.0`` reads as ``2``.
+
+    A numeric column with a gap is stored as floats, so its event code 2 must
+    still match ``event_values=["2"]`` and its groups be named 1 and 2.
+    """
+    return None if pd.isna(cast("float", value)) else category_label(value).strip()
 
 
 def _event_indicator(
