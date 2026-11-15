@@ -19,7 +19,7 @@ import pandas as pd
 import statsmodels.formula.api as smf
 from statsmodels.miscmodels.ordinal_model import OrderedModel
 
-from medmcp_stats.engine.data import as_category, natural_order, resolve_column
+from medmcp_stats.engine.data import as_category, natural_order, numeric, resolve_column
 
 RegressionModel = Literal["ols", "logistic", "ordinal", "mixedlm"]
 
@@ -159,10 +159,8 @@ def fit_regression(
         data[safe[out_col]] = labels.map({one: 1.0, zero: 0.0})
         notes.append(f"{out_col} = {one} is coded 1 (the modelled event), {zero} is 0.")
     else:
-        values = cast("pd.Series", pd.to_numeric(frame[out_col], errors="coerce"))
-        if values.notna().sum() == 0:
-            raise ValueError(f"the outcome {out_col!r} has no numeric values")
-        data[safe[out_col]] = values
+        # numeric() refuses '<5' next to numbers instead of dropping those rows.
+        data[safe[out_col]] = numeric(frame, out_col)
 
     categorical: list[str] = []
     for column in pred_cols:

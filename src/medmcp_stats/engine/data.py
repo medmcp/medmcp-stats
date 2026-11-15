@@ -699,27 +699,67 @@ def apply_where(frame: pd.DataFrame, where: Sequence[str] | None) -> pd.DataFram
 
 
 _ID_NAME = re.compile(r"(^|[^a-z])(id|ids|pid|mrn|patient|subject|case)([^a-z]|$)", re.I)
+# A name ending in one of these is an identifier even when values repeat (long
+# data: one row per visit): patient_nbr, Pat-Nr, subject_id, MRN.
+_ID_TAIL = re.compile(r"(^|[^a-z])(id|ids|pid|mrn|nr|nbr)$", re.I)
+# R and pandas write the row index as a column: rownames, "Unnamed: 0", or no name.
+_ROW_INDEX_NAME = re.compile(r"^(rownames|unnamed: ?\d+|column_1|x|)$", re.I)
 
 
 def looks_like_id(frame: pd.DataFrame, column: str) -> bool:
     """Whether *column* identifies rows (a patient or subject id) rather than measuring.
 
-    Its name says id, patient, subject or case, and no value repeats. Such a
-    column is left out of summaries and imputation even when it is numeric.
+    Its name ends in id, nr or mrn (``subject_id``, ``Pat-Nr``), or says patient,
+    subject or case and no value repeats, or it is a written-out row index
+    (``rownames`` 1, 2, 3, ...). Such a column is left out of summaries and
+    imputation even when it is numeric.
     """
+    name = str(column).strip()
     series = cast("pd.Series", frame[column]).dropna()
-    return bool(_ID_NAME.search(str(column))) and series.nunique() == len(series) > 0
+    if series.empty:
+        return False
+    if _ID_TAIL.search(name):
+        return True
+    unique = series.nunique() == len(series)
+    if _ID_NAME.search(name) and unique:
+        return True
+    if _ROW_INDEX_NAME.match(name) and unique and pd.api.types.is_numeric_dtype(series):
+        values = sorted(series.tolist())
+        start = values[0]
+        return start in (0, 1) and values == list(range(int(start), int(start) + len(values)))
+    return False
 
 
 def numeric(frame: pd.DataFrame, column: str) -> pd.Series:
     """Return *column* as numbers.
 
     Raises:
-        ValueError: If the column holds no numeric values at all.
+        ValueError: If the column holds no numeric values at all, or text next to
+            its numbers (``<5``, ``>90``, ``12 kg / 150 lb``): dropping those cells
+            silently would change the result.
     """
-    values = cast("pd.Series", pd.to_numeric(frame[column], errors="coerce"))
+    series = cast("pd.Series", frame[column])
+    values = cast("pd.Series", pd.to_numeric(series, errors="coerce"))
     if values.notna().sum() == 0:
         raise ValueError(f"column {column!r} has no numeric values")
+    text = cast("pd.Series", series[values.isna() & series.notna()])
+    if len(text):
+        examples = [str(v) for v in text.value_counts().index.tolist()[:5]]
+        message = (
+            f"column {column!r} holds {len(text)} value(s) that are not numbers next to "
+            f"its numbers: {', '.join(repr(e) for e in examples)}."
+        )
+        if any(re.match(r"^\s*[<>\u2264\u2265]", e) for e in examples):
+            message += (
+                " Values like '<5' or '>90' are limits (below or above what could be "
+                "measured), not numbers; leaving them out or treating them as the limit "
+                "changes the result."
+            )
+        message += (
+            " Ask the user how to treat them. To leave those rows out, filter with "
+            f"where=['{column} not in {', '.join(examples)}']; or use a cleaned table."
+        )
+        raise ValueError(message)
     return values
 
 

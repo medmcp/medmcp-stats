@@ -67,10 +67,13 @@ def table_one(
         chosen: list[str] = []
         skipped_ids: list[str] = []
         skipped_text: list[str] = []
+        skipped_empty: list[str] = []
         for column in map(str, data.columns):
             if column == group:
                 continue
-            if looks_like_id(data, column):
+            if bool(cast("pd.Series", data[column]).isna().all()):
+                skipped_empty.append(column)
+            elif looks_like_id(data, column):
                 skipped_ids.append(column)
             elif (
                 pd.api.types.is_numeric_dtype(data[column])
@@ -81,6 +84,8 @@ def table_one(
                 skipped_text.append(column)
         if skipped_ids:
             notes.append(f"Left out as identifiers: {', '.join(skipped_ids)}.")
+        if skipped_empty:
+            notes.append(f"Left out (no values at all): {', '.join(skipped_empty)}.")
         if skipped_text:
             notes.append(
                 f"Left out (text with more than {_MAX_CATEGORICAL_LEVELS} distinct values): "
@@ -89,6 +94,10 @@ def table_one(
         columns = chosen
     else:
         columns = [resolve_column(data, c) for c in columns]
+        empty = [c for c in columns if bool(cast("pd.Series", data[c]).isna().all())]
+        if empty:
+            # tableone's chi-square test fails on them with "observed has size 0".
+            raise ValueError(f"column(s) with no values at all: {empty}; leave them out")
     if not columns:
         raise ValueError("no columns to summarise")
     if categorical is None:
