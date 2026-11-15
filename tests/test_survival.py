@@ -86,3 +86,20 @@ def test_no_warning_when_the_censor_column_is_used(tmp_path: Path) -> None:
         censor_duration="censor",
     )
     assert not any(n.startswith("WARNING") for n in res["notes"])
+
+
+def test_numeric_codes_with_gaps_match_event_values(tmp_path: Path) -> None:
+    """Float-stored codes (2.0) still match event_values=['2'] and name groups 1, 2.
+
+    A status or group column with a missing cell is stored as floats; seen on
+    survival::pbc (trt missing for non-randomised patients).
+    """
+    path = tmp_path / "pbc.csv"
+    path.write_text(
+        "time,status,trt\n100,2,1\n200,1,1\n300,2,2\n400,2,2\n500,1,\n150,,1\n250,2,2\n"
+    )
+    res = survival_analysis(
+        path, tmp_path / "out", duration="time", event="status", event_values=["2"], groups="trt"
+    )
+    assert res["events"] == 4
+    assert [s["group"] for s in res["summary"]] == ["1", "2"]
