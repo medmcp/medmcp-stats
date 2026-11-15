@@ -159,6 +159,8 @@ def make_figure(
         subject: Subject id column for paired / repeated measurements.
         paired: Several ``y`` columns are repeated measures of each row.
         where: Row filters, e.g. ``["sex == F", "age >= 40", "subtype in RRMS, SPMS"]``.
+            Operators: == != < <= > >=, in, startswith, endswith, contains,
+            matches (regex); ``not ...``; ``i`` prefix ignores case; is missing.
         sheet: Excel sheet name.
         order: Order of the x groups.
         hue_order: Order of the hue groups.

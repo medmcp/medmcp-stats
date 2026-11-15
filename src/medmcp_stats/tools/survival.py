@@ -14,6 +14,7 @@ from medmcp_stats.tools._common import (
     load,
     num,
     p_text,
+    questions,
     records,
     table_notes,
     write_csv,
@@ -41,7 +42,9 @@ class SurvivalResult(TypedDict):
             ci_high, coef, p_value, ph_test_p``), readable by ``forest_plot``.
         notes: How events and censoring were derived, which rows were left out,
             reference levels and Cox caveats.
-        table_notes: How the table was read.
+        table_notes: How the table was read and how many rows each filter kept.
+        questions: Questions for the user before the result is interpreted (a
+            filter that keeps few rows, an unclear grouping); empty when none.
         _render: Mandatory display instructions for this result.
     """
 
@@ -59,6 +62,7 @@ class SurvivalResult(TypedDict):
     cox_path: str | None
     notes: list[str]
     table_notes: list[str]
+    questions: list[str]
     _render: str
 
 
@@ -109,6 +113,8 @@ def survival_analysis(
         covariates: Columns to adjust for in a Cox model (implies ``cox``).
         cox: Fit a Cox model even without covariates (hazard ratio of ``groups``).
         where: Row filters, e.g. ``["MGMT in Methylated, Unmethylated"]``.
+            Operators: == != < <= > >=, in, startswith, endswith, contains,
+            matches (regex); ``not ...``; ``i`` prefix ignores case; is missing.
         sheet: Excel sheet name.
         time_unit: Unit of the time columns, for the axis label.
         title: Figure title.
@@ -172,6 +178,7 @@ def survival_analysis(
         cox_path=cox_path,
         notes=notes,
         table_notes=table_notes(frame),
+        questions=questions(frame),
         _render=(
             "DISPLAY RULES — follow exactly:\n"
             "Give n and events, then per group the median survival with its 95% CI "

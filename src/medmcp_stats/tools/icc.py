@@ -27,6 +27,7 @@ from medmcp_stats.tools._common import (
     load,
     num,
     p_text,
+    questions,
     records,
     table_notes,
     write_csv,
@@ -54,7 +55,9 @@ class IccResult(TypedDict):
         statistics_path: The forms as CSV.
         caption: Draft methods/results sentence.
         notes: Rows left out and caveats.
-        table_notes: How the table was read.
+        table_notes: How the table was read and how many rows each filter kept.
+        questions: Questions for the user before the result is interpreted (a
+            filter that keeps few rows, an unclear grouping); empty when none.
         _render: Mandatory display instructions for this result.
     """
 
@@ -69,6 +72,7 @@ class IccResult(TypedDict):
     caption: str
     notes: list[str]
     table_notes: list[str]
+    questions: list[str]
     _render: str
 
 
@@ -137,6 +141,8 @@ def intraclass_correlation(
         definition: ``absolute`` or ``consistency`` instead of the design's usual one.
         mean_of_raters: Recommend the mean-of-k-raters form.
         where: Row filters, e.g. ``["site == A"]``.
+            Operators: == != < <= > >=, in, startswith, endswith, contains,
+            matches (regex); ``not ...``; ``i`` prefix ignores case; is missing.
         sheet: Excel sheet name.
         filename: Output file stem.
 
@@ -255,6 +261,7 @@ def intraclass_correlation(
         caption=caption,
         notes=notes,
         table_notes=table_notes(frame),
+        questions=questions(frame),
         _render=(
             "DISPLAY RULES — follow exactly:\n"
             "Give the raters, n subjects and how many were left out. Lead with the "

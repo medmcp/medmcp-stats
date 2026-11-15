@@ -12,6 +12,7 @@ from medmcp_stats.tools._common import (
     TABLE_NOTES_RULE,
     check_output_dir,
     load,
+    questions,
     records,
     table_notes,
     write_csv,
@@ -34,7 +35,9 @@ class FrequencyResult(TypedDict):
         csv_path: The same table as CSV.
         notes: Categories that mean unknown, ties at the top-N cut, rows without a
             group.
-        table_notes: How the table was read.
+        table_notes: How the table was read and how many rows each filter kept.
+        questions: Questions for the user before the result is interpreted (a
+            filter that keeps few rows, an unclear grouping); empty when none.
         _render: Mandatory display instructions for this result.
     """
 
@@ -47,6 +50,7 @@ class FrequencyResult(TypedDict):
     csv_path: str
     notes: list[str]
     table_notes: list[str]
+    questions: list[str]
     _render: str
 
 
@@ -85,6 +89,8 @@ def frequencies(
         groupby: Column to count within (e.g. ``sex``).
         top: Keep only the N most frequent categories per column (and group).
         where: Row filters, e.g. ``["sex == F"]``.
+            Operators: == != < <= > >=, in, startswith, endswith, contains,
+            matches (regex); ``not ...``; ``i`` prefix ignores case; is missing.
         sheet: Excel sheet name.
         filename: Output file stem (default ``frequencies_<columns>``).
 
@@ -109,6 +115,7 @@ def frequencies(
         csv_path=csv_path,
         notes=res.notes,
         table_notes=table_notes(frame),
+        questions=questions(frame),
         _render=(
             "DISPLAY RULES — follow exactly:\n"
             "Show the counts as a table: value, n and percent (of all rows; give "

@@ -100,6 +100,8 @@ class PlotSpec:
         subject: Subject id column; paired data get lines joining each subject.
         paired: Treat several ``y`` columns as repeated measures of each row.
         where: Row filters, e.g. ``["sex == F", "age >= 40"]``.
+            Operators: == != < <= > >=, in, startswith, endswith, contains,
+            matches (regex); ``not ...``; ``i`` prefix ignores case; is missing.
         sheet: Excel sheet name.
         order: Order of the x groups.
         hue_order: Order of the hue groups.

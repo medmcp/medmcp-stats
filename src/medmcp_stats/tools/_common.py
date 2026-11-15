@@ -18,7 +18,10 @@ PRIVACY = "Report aggregate statistics only, never row-level patient values or i
 # passed on, so the user knows what the numbers rest on.
 TABLE_NOTES_RULE = (
     "If table_notes is not empty, say in one or two lines how the table was read "
-    "(for example the header row, decimal commas, empty or unnamed columns)."
+    "(for example the header row, decimal commas, empty or unnamed columns) and how "
+    "many rows the filters kept.\n"
+    "If questions is not empty, ask the user these questions before interpreting the "
+    "result; do not answer them yourself."
 )
 
 
@@ -32,8 +35,14 @@ def load(table_path: Path, sheet: str | None, where: list[str] | None) -> pd.Dat
 
 
 def table_notes(frame: pd.DataFrame) -> list[str]:
-    """What :func:`read_table` did to make the table readable."""
-    return [str(n) for n in frame.attrs.get("read_notes", [])]
+    """What :func:`read_table` did to make the table readable, and the filter counts."""
+    notes = list(frame.attrs.get("read_notes", [])) + list(frame.attrs.get("where_notes", []))
+    return [str(n) for n in notes]
+
+
+def questions(frame: pd.DataFrame) -> list[str]:
+    """Questions for the user that the filters raised (see :func:`apply_where`)."""
+    return [str(q) for q in frame.attrs.get("questions", [])]
 
 
 def col(frame: pd.DataFrame, name: str) -> str:

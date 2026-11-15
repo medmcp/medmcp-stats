@@ -15,6 +15,7 @@ from medmcp_stats.tools._common import (
     load,
     num,
     p_text,
+    questions,
     records,
     table_notes,
     write_csv,
@@ -46,7 +47,9 @@ class RegressResult(TypedDict):
             p_value, ci_low, ci_high``), readable by ``forest_plot`` and
             ``adjust_pvalues``.
         notes: Rows left out, reference levels, outcome coding.
-        table_notes: How the table was read.
+        table_notes: How the table was read and how many rows each filter kept.
+        questions: Questions for the user before the result is interpreted (a
+            filter that keeps few rows, an unclear grouping); empty when none.
         _render: Mandatory display instructions for this result.
     """
 
@@ -59,6 +62,7 @@ class RegressResult(TypedDict):
     coefficients_path: str
     notes: list[str]
     table_notes: list[str]
+    questions: list[str]
     _render: str
 
 
@@ -96,6 +100,8 @@ def regress(
         subject: Patient id column for ``mixedlm``.
         positive: For ``logistic``, the outcome value coded 1.
         where: Row filters, e.g. ``["MGMT in methylated, not methylated"]``.
+            Operators: == != < <= > >=, in, startswith, endswith, contains,
+            matches (regex); ``not ...``; ``i`` prefix ignores case; is missing.
         sheet: Excel sheet name.
         filename: Output file stem (default ``regression_<outcome>``).
 
@@ -122,6 +128,7 @@ def regress(
         coefficients_path=write_csv(fit.coefficients, dest),
         notes=fit.notes,
         table_notes=table_notes(frame),
+        questions=questions(frame),
         _render=(
             "DISPLAY RULES — follow exactly:\n"
             "Give the model, outcome and n, then the coefficient table (term, coef, 95% "

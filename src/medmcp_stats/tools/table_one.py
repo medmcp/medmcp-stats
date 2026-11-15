@@ -7,7 +7,7 @@ from typing import TypedDict
 
 from medmcp_stats.engine.data import output_file
 from medmcp_stats.engine.table_one import table_one as build_table_one
-from medmcp_stats.tools._common import PRIVACY, TABLE_NOTES_RULE, load, table_notes
+from medmcp_stats.tools._common import PRIVACY, TABLE_NOTES_RULE, load, questions, table_notes
 
 
 class TableOneResult(TypedDict):
@@ -24,7 +24,9 @@ class TableOneResult(TypedDict):
         csv_path: The Table 1 as CSV.
         markdown_path: The Table 1 as Markdown file.
         notes: Columns left out and rows without a group.
-        table_notes: How the table was read.
+        table_notes: How the table was read and how many rows each filter kept.
+        questions: Questions for the user before the result is interpreted (a
+            filter that keeps few rows, an unclear grouping); empty when none.
         _render: Mandatory display instructions for this result.
     """
 
@@ -39,6 +41,7 @@ class TableOneResult(TypedDict):
     markdown_path: str
     notes: list[str]
     table_notes: list[str]
+    questions: list[str]
     _render: str
 
 
@@ -74,6 +77,8 @@ def table_one(
         nonnormal: Numeric columns to give as median [Q1,Q3] and test with
             Kruskal-Wallis.
         where: Row filters, e.g. ``["age >= 18"]``.
+            Operators: == != < <= > >=, in, startswith, endswith, contains,
+            matches (regex); ``not ...``; ``i`` prefix ignores case; is missing.
         sheet: Excel sheet name.
         filename: Output file stem (default ``table1`` or ``table1_by_<group>``).
 
@@ -105,6 +110,7 @@ def table_one(
         markdown_path=str(markdown_path),
         notes=fit.notes,
         table_notes=table_notes(frame),
+        questions=questions(frame),
         _render=(
             "DISPLAY RULES — follow exactly:\n"
             "Show the table as given (Markdown). Say n and, if grouped, the groups with "

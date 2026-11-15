@@ -28,6 +28,7 @@ from medmcp_stats.tools._common import (
     load,
     num,
     p_text,
+    questions,
     records,
     table_notes,
     write_csv,
@@ -68,7 +69,9 @@ class AgreementResult(TypedDict):
         caption: Draft legend or methods sentence.
         notes: How ratings were coded, rows left out, and caveats.
         not_offered: What this tool does not compute, and why.
-        table_notes: How the table was read.
+        table_notes: How the table was read and how many rows each filter kept.
+        questions: Questions for the user before the result is interpreted (a
+            filter that keeps few rows, an unclear grouping); empty when none.
         _render: Mandatory display instructions for this result.
     """
 
@@ -89,6 +92,7 @@ class AgreementResult(TypedDict):
     notes: list[str]
     not_offered: str
     table_notes: list[str]
+    questions: list[str]
     _render: str
 
 
@@ -180,6 +184,8 @@ def agreement(
         n_bootstrap: Bootstrap resamples for the Fleiss' kappa CI (default 2000).
         seed: Seed of the bootstrap (reported).
         where: Row filters, e.g. ``["cohort == test"]``.
+            Operators: == != < <= > >=, in, startswith, endswith, contains,
+            matches (regex); ``not ...``; ``i`` prefix ignores case; is missing.
         sheet: Excel sheet name.
         title: Figure title.
         filename: Output file stem.
@@ -376,6 +382,7 @@ def agreement(
         notes=notes,
         not_offered=NOT_OFFERED,
         table_notes=table_notes(frame),
+        questions=questions(frame),
         _render=(
             "DISPLAY RULES — follow exactly:\n"
             "Give the raters compared, n subjects and how many were left out for a "
