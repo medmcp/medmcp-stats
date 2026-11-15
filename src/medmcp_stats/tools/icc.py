@@ -19,7 +19,7 @@ from medmcp_stats.engine.agreement import (
     ratings_table,
     recommend_icc,
 )
-from medmcp_stats.engine.data import output_file
+from medmcp_stats.engine.data import output_file, refuses_overwriting_inputs
 from medmcp_stats.tools._common import (
     PRIVACY,
     TABLE_NOTES_RULE,
@@ -76,6 +76,7 @@ class IccResult(TypedDict):
     _render: str
 
 
+@refuses_overwriting_inputs("table_path")
 def intraclass_correlation(
     table_path: Path,
     output_dir: Path,

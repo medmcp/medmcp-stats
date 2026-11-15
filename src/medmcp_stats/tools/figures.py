@@ -6,6 +6,7 @@ from pathlib import Path
 from typing import Literal, TypedDict
 
 from medmcp_stats.engine import inference
+from medmcp_stats.engine.data import refuses_overwriting_inputs
 from medmcp_stats.engine.plots import ErrorBar, PlotKind, PlotSpec, Rendered, Significance, restyle
 from medmcp_stats.engine.plots import render as _render
 from medmcp_stats.engine.style import Style
@@ -79,6 +80,7 @@ def _result(rendered: Rendered) -> FigureResult:
     )
 
 
+@refuses_overwriting_inputs("table_path")
 def make_figure(
     table_path: Path,
     output_dir: Path,
@@ -258,6 +260,7 @@ def make_figure(
     return _result(_render(spec, output_dir))
 
 
+@refuses_overwriting_inputs("spec_path")
 def restyle_figure(  # noqa: D417 - the other options are documented on make_figure
     spec_path: Path,
     order: list[str] | None = None,

@@ -8,7 +8,7 @@ from typing import TypedDict
 import numpy as np
 import pandas as pd
 
-from medmcp_stats.engine.data import output_file
+from medmcp_stats.engine.data import output_file, refuses_overwriting_inputs
 from medmcp_stats.engine.diagnostic import (
     auc_with_ci,
     calibration,
@@ -81,6 +81,7 @@ class DiagnosticResult(TypedDict):
     _render: str
 
 
+@refuses_overwriting_inputs("table_path")
 def diagnostic_performance(
     table_path: Path,
     output_dir: Path,

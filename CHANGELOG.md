@@ -37,6 +37,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- No tool writes a result over one of its own inputs. Every write checks its
+  final path (including a given `filename`) against the input table, figure
+  recipe and the recipe's table, through links too, and refuses with the
+  alternative (another `filename`, or an `output_dir` outside the data). Before,
+  `filename` equal to the table's name with `output_dir` its folder overwrote
+  the table in most tools. `tests/test_no_input_overwrite.py` checks each tool.
 - `compare_groups` with Kruskal-Wallis no longer reports epsilon squared: it was computed by hand, and no library used here provides it. The result says no effect size is available.
 - New test: every tool's output schema allows null for fields that default to None (the bug that broke the cohort stack's index tools over MCP).
 

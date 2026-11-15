@@ -5,7 +5,7 @@ from __future__ import annotations
 from pathlib import Path
 from typing import TypedDict
 
-from medmcp_stats.engine.data import output_file
+from medmcp_stats.engine.data import output_file, refuses_overwriting_inputs, writable_output
 from medmcp_stats.engine.table_one import table_one as build_table_one
 from medmcp_stats.tools._common import PRIVACY, TABLE_NOTES_RULE, load, questions, table_notes
 
@@ -45,6 +45,7 @@ class TableOneResult(TypedDict):
     _render: str
 
 
+@refuses_overwriting_inputs("table_path")
 def table_one(
     table_path: Path,
     output_dir: Path,
@@ -95,9 +96,10 @@ def table_one(
     )
     csv_path = stem.with_suffix(".csv")
     markdown_path = stem.with_suffix(".md")
-    rendered.to_csv(csv_path)
+    writable_output(markdown_path)
+    rendered.to_csv(writable_output(csv_path))
     markdown = str(fit.table.tabulate(tablefmt="github"))
-    markdown_path.write_text(markdown + "\n")
+    writable_output(markdown_path).write_text(markdown + "\n")
     return TableOneResult(
         n=fit.n,
         groupby=fit.groupby,

@@ -15,7 +15,9 @@ from medmcp_stats.engine.data import (
     long_format,
     natural_order,
     output_file,
+    refuses_overwriting_inputs,
     where_mask,
+    writable_output,
 )
 from medmcp_stats.tools._common import (
     PRIVACY,
@@ -128,6 +130,7 @@ def _group_parts(
     return column, parts, notes, asks
 
 
+@refuses_overwriting_inputs("table_path")
 def describe_table(
     table_path: Path,
     output_dir: Path,
@@ -438,6 +441,7 @@ def _sentence(res: inference.Comparison, subject: str, scope: str) -> str:
     )
 
 
+@refuses_overwriting_inputs("table_path")
 def compare_groups(
     table_path: Path,
     output_dir: Path,
@@ -516,7 +520,7 @@ def compare_groups(
     )
     out_dir = Path(output_dir)
     dest = output_file(out_dir, None, stem, ".csv")
-    with dest.open("w") as fh:
+    with writable_output(dest).open("w") as fh:
         fh.write("# test\n")
         test_table.to_csv(fh, index=False)
         fh.write("\n# groups\n")
@@ -745,6 +749,7 @@ class ContingencyResult(TypedDict):
     _render: str
 
 
+@refuses_overwriting_inputs("table_path")
 def contingency_test(
     table_path: Path,
     output_dir: Path,
@@ -778,7 +783,7 @@ def contingency_test(
     rc, cc = col(frame, rows), col(frame, columns)
     res = inference.contingency(frame, rc, cc, method=method)
     dest = output_file(output_dir, None, f"contingency_{rc}_by_{cc}", ".csv")
-    with dest.open("w") as fh:
+    with writable_output(dest).open("w") as fh:
         fh.write("# observed\n")
         res.observed.to_csv(fh)
         fh.write("\n# expected\n")

@@ -6,7 +6,7 @@ from pathlib import Path
 from typing import TypedDict
 
 from medmcp_stats.engine.cox import fit_cox
-from medmcp_stats.engine.data import output_file
+from medmcp_stats.engine.data import output_file, refuses_overwriting_inputs
 from medmcp_stats.engine.survival import fit_survival, plot_survival, survival_data
 from medmcp_stats.tools._common import (
     PRIVACY,
@@ -66,6 +66,7 @@ class SurvivalResult(TypedDict):
     _render: str
 
 
+@refuses_overwriting_inputs("table_path")
 def survival_analysis(
     table_path: Path,
     output_dir: Path,

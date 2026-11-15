@@ -7,16 +7,21 @@ already has can be analysed directly.
 
 from __future__ import annotations
 
+import contextlib
 import csv
 import difflib
+import functools
 import gzip
+import inspect
 import io
+import os
 import re
 from collections import Counter
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Iterator, Sequence
+from contextvars import ContextVar
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import cast
+from typing import ParamSpec, TypeVar, cast
 
 import numpy as np
 import pandas as pd
@@ -1184,6 +1189,77 @@ def output_file(
     out.mkdir(parents=True, exist_ok=True)
     stem = safe_stem(Path(filename).stem) if filename else safe_stem(default_stem)
     return out / f"{stem}{suffix}"
+
+
+# --------------------------------------------------------------------------- #
+# Results never overwrite an input
+# --------------------------------------------------------------------------- #
+
+# The input files of the tool call in progress (resolved). Every place that writes
+# a result file checks its final path against them with :func:`writable_output`.
+_INPUTS: ContextVar[tuple[Path, ...]] = ContextVar("medmcp_stats_inputs", default=())
+
+_P = ParamSpec("_P")
+_R = TypeVar("_R")
+
+
+@contextlib.contextmanager
+def protect_inputs(*paths: str | Path | None) -> Iterator[None]:
+    """Within the block, :func:`writable_output` refuses each of *paths* (adds to outer ones)."""
+    resolved = tuple(Path(p).expanduser().resolve() for p in paths if p)
+    token = _INPUTS.set(_INPUTS.get() + resolved)
+    try:
+        yield
+    finally:
+        _INPUTS.reset(token)
+
+
+def _same_file(a: Path, b: Path) -> bool:
+    if a == b:
+        return True
+    try:
+        return a.exists() and b.exists() and os.path.samefile(a, b)
+    except OSError:
+        return False
+
+
+def writable_output(path: str | Path) -> Path:
+    """Return *path* unless it is an input of the call in progress (then refuse).
+
+    Raises:
+        ValueError: When *path* resolves to (or is a link to) an input file.
+    """
+    target = Path(path).expanduser().resolve()
+    for source in _INPUTS.get():
+        if _same_file(target, source):
+            raise ValueError(
+                f"refusing to write {target}: it is an input of this call, and a result "
+                "never overwrites its input. Nothing was changed in it. Pass another "
+                "filename, or an output_dir outside the data folder (e.g. "
+                "<workspace>/results/<topic>)."
+            )
+    return Path(path)
+
+
+def refuses_overwriting_inputs(
+    *params: str,
+) -> Callable[[Callable[_P, _R]], Callable[_P, _R]]:
+    """Decorate a tool: the files named by its *params* arguments are protected inputs."""
+
+    def decorate(func: Callable[_P, _R]) -> Callable[_P, _R]:
+        signature = inspect.signature(func)
+
+        @functools.wraps(func)
+        def wrapper(*args: _P.args, **kwargs: _P.kwargs) -> _R:
+            bound = signature.bind_partial(*args, **kwargs)
+            with protect_inputs(
+                *(cast("str | Path | None", bound.arguments.get(p)) for p in params)
+            ):
+                return func(*args, **kwargs)
+
+        return wrapper
+
+    return decorate
 
 
 # Category labels that record an unknown answer. They are real values in the table

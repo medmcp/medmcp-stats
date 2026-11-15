@@ -45,8 +45,9 @@ mcp = FastMCP("medmcp-stats")
 #   its own results (a default stem such as ``table1``, ``regression_<outcome>``,
 #   or the caller's ``filename``) into output_dir, and re-creating those is not
 #   destructive: the core asks before a call whose output path already exists.
-#   A default name never equals the table read; only a caller who names the
-#   table's own folder and stem as output could hit it, and that path exists.
+#   A result never lands on an input: every write checks its final path
+#   against the call's input files (engine.data.writable_output) and refuses
+#   (tests/test_no_input_overwrite.py).
 #   restyle_figure writes ``<stem>_v2`` beside the figure it restyles.
 # - idempotentHint: True for every tool. The same call on the same table writes
 #   the same files again (bootstraps are seeded; the imputers are deterministic).

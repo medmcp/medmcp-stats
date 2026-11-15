@@ -25,7 +25,7 @@ from matplotlib.figure import Figure
 from matplotlib.ticker import FixedLocator, FuncFormatter, NullLocator
 from statsmodels.stats.multitest import multipletests
 
-from medmcp_stats.engine.data import resolve_column
+from medmcp_stats.engine.data import resolve_column, writable_output
 from medmcp_stats.engine.plots import format_p, pretty
 from medmcp_stats.engine.style import INK, OKABE_ITO, Style, figure_context
 
@@ -299,7 +299,7 @@ def save_tight(fig: Figure, stem: Path, style: Style) -> dict[str, str]:
     for fmt in ("png", "svg", "pdf"):
         path = stem.with_suffix(f".{fmt}")
         fig.savefig(
-            path,
+            writable_output(path),
             format=fmt,
             dpi=style.dpi if fmt == "png" else None,
             bbox_inches="tight",
