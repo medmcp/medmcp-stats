@@ -297,9 +297,14 @@ def _sentence(res: inference.Comparison, subject: str, scope: str) -> str:
     if res.mean_difference is not None and res.mean_difference_ci is not None:
         lo, hi = res.mean_difference_ci
         diff = f"mean difference {res.mean_difference:.2f} (95% CI {lo:.2f} to {hi:.2f}), "
+    effect = (
+        f"{res.effect_name} = {res.effect_size:.2f}"
+        if res.effect_size is not None
+        else "no effect size available"
+    )
     return (
         f"{subject} {verb}{scope} ({res.test_name}, {stat}, {p_text(res.p_value)}, "
-        f"{diff}{res.effect_name} = {res.effect_size:.2f}); {summary}: " + "; ".join(parts) + "."
+        f"{diff}{effect}); {summary}: " + "; ".join(parts) + "."
     )
 
 
