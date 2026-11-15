@@ -7,12 +7,36 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- `where` in every tool takes text operators: `startswith`, `endswith`,
+  `contains`, `matches` (regular expression; `regex` is the same), each with
+  `not` and case-insensitive with an `i` prefix (`istartswith`), plus
+  `<column> is missing` / `is not missing`. Column names holding ` in ` or `=`
+  work unquoted. An unknown operator or column is refused with the valid
+  operators, or the closest column names, listed. Rehearsal D3 split a table with
+  `grep` because no prefix operator existed.
+- `describe_table(group_by=...)`: per group n, missingness and the same
+  summaries (pandas); empty group cells form a `(missing)` group. `groups=` defines
+  groups by filter conditions (label → condition), for groups encoded in an id.
+- Questions instead of guesses: results carry `questions` for the user when a
+  filter keeps under a quarter of the rows, when `group_by` names an identifier
+  (the id prefixes are offered as groups, grouping is not applied), or when
+  `groups` overlap, match nothing or leave many rows out. A column name matching
+  several columns is refused with the candidates as a question; a misspelt one
+  with the closest names. `table_notes` say how many rows each filter kept.
+
 ### Fixed
 
 - `compare_groups` with Kruskal-Wallis no longer reports epsilon squared: it was computed by hand, and no library used here provides it. The result says no effect size is available.
 - New test: every tool's output schema allows null for fields that default to None (the bug that broke the cohort stack's index tools over MCP).
 
 ### Changed
+
+- Column names also match ignoring spaces, underscores and punctuation when
+  exactly one column does (`disease subtype` finds `Disease_Subtype`).
+- `describe_table` calls a column without any value `empty (no values)`, not
+  categorical.
 
 - The skill carries the stats routing the MedMCP core prompt dropped
   (medmcp#179): `describe_table` straight on the file (no `cat` or Python
