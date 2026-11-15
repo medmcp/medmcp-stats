@@ -21,7 +21,7 @@ from medmcp_stats.engine.agreement import (
     percent_agreement,
     ratings_table,
 )
-from medmcp_stats.engine.data import output_file
+from medmcp_stats.engine.data import output_file, refuses_overwriting_inputs
 from medmcp_stats.tools._common import (
     PRIVACY,
     TABLE_NOTES_RULE,
@@ -114,6 +114,7 @@ def _ci_text(low: float | None, high: float | None) -> str:
     return f" (95% CI {low:.2f} to {high:.2f})" if low is not None and high is not None else ""
 
 
+@refuses_overwriting_inputs("table_path")
 def agreement(
     table_path: Path,
     output_dir: Path,

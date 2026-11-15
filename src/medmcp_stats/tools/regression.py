@@ -7,7 +7,7 @@ from typing import TypedDict
 
 import pandas as pd
 
-from medmcp_stats.engine.data import output_file
+from medmcp_stats.engine.data import output_file, refuses_overwriting_inputs
 from medmcp_stats.engine.regression import MODEL_NAMES, RegressionModel, fit_regression
 from medmcp_stats.tools._common import (
     PRIVACY,
@@ -66,6 +66,7 @@ class RegressResult(TypedDict):
     _render: str
 
 
+@refuses_overwriting_inputs("table_path")
 def regress(
     table_path: Path,
     output_dir: Path,

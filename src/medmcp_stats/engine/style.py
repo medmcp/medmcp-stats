@@ -29,6 +29,8 @@ from matplotlib import font_manager
 from matplotlib.axes import Axes
 from matplotlib.figure import Figure
 
+from medmcp_stats.engine.data import writable_output
+
 # PDF/SVG font subsetting logs every pruned table at INFO: noise on stderr.
 logging.getLogger("fontTools").setLevel(logging.WARNING)
 
@@ -294,7 +296,7 @@ def save(fig: Figure, stem: Path, style: Style) -> dict[str, str]:
             kwargs["dpi"] = style.dpi
         if fmt == "tiff":
             kwargs["pil_kwargs"] = {"compression": "tiff_lzw"}
-        fig.savefig(path, **kwargs)
+        fig.savefig(writable_output(path), **kwargs)
         paths[fmt] = str(path)
     return paths
 

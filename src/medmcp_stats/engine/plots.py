@@ -40,9 +40,11 @@ from medmcp_stats.engine.data import (
     check_order,
     long_format,
     numeric,
+    protect_inputs,
     read_table,
     resolve_column,
     safe_stem,
+    writable_output,
 )
 from medmcp_stats.engine.style import (
     INK,
@@ -1087,7 +1089,7 @@ def render(spec: PlotSpec, output_dir: str | Path, *, stem: Path | None = None) 
     if extra:
         notes.append("Bland-Altman: " + ", ".join(f"{k} = {v:.4g}" for k, v in extra.items()))
     spec_path = stem.with_name(stem.name + SPEC_SUFFIX)
-    spec_path.write_text(spec.to_json())
+    writable_output(spec_path).write_text(spec.to_json())
     return Rendered(files, str(spec_path), n, sizes, text, statistics, notes)
 
 
@@ -1118,4 +1120,5 @@ def restyle(spec_path: str | Path, changes: dict[str, object]) -> tuple[PlotSpec
             raise ValueError(f"unknown setting {key!r}")
     old_stem = path.with_name(path.name[: -len(SPEC_SUFFIX)])
     new_stem = _versioned(old_stem)
-    return spec, render(spec, path.parent, stem=new_stem)
+    with protect_inputs(path, spec.table_path):
+        return spec, render(spec, path.parent, stem=new_stem)

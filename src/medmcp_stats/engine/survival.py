@@ -29,7 +29,7 @@ from lifelines.plotting import add_at_risk_counts
 from lifelines.statistics import multivariate_logrank_test
 from lifelines.utils import median_survival_times
 
-from medmcp_stats.engine.data import category_label, resolve_column
+from medmcp_stats.engine.data import category_label, resolve_column, writable_output
 
 _TRUE = {"1", "1.0", "true", "yes", "y"}
 _FALSE = {"0", "0.0", "false", "no", "n"}
@@ -260,7 +260,9 @@ def plot_survival(
         files: dict[str, str] = {}
         for fmt in ("png", "svg", "pdf"):
             path = stem.with_suffix(f".{fmt}")
-            fig.savefig(path, dpi=300 if fmt == "png" else None, bbox_inches="tight")
+            fig.savefig(
+                writable_output(path), dpi=300 if fmt == "png" else None, bbox_inches="tight"
+            )
             files[fmt] = str(path)
         plt.close(fig)
     return files

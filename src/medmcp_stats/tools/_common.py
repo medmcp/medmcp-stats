@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pandas as pd
 
-from medmcp_stats.engine.data import apply_where, read_table, resolve_column
+from medmcp_stats.engine.data import apply_where, read_table, resolve_column, writable_output
 from medmcp_stats.engine.plots import format_p
 
 # Every result reminds the model of the same two rules; tools add their own.
@@ -81,7 +81,7 @@ def records(frame: pd.DataFrame, digits: int = 4) -> list[dict[str, object]]:
 def write_csv(frame: pd.DataFrame, path: Path) -> str:
     """Write a results table and return its path."""
     path.parent.mkdir(parents=True, exist_ok=True)
-    frame.to_csv(path, index=False)
+    frame.to_csv(writable_output(path), index=False)
     return str(path)
 
 

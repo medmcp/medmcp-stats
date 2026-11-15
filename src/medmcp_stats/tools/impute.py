@@ -5,7 +5,7 @@ from __future__ import annotations
 from pathlib import Path
 from typing import TypedDict
 
-from medmcp_stats.engine.data import output_file
+from medmcp_stats.engine.data import output_file, refuses_overwriting_inputs
 from medmcp_stats.engine.impute import METHOD_NAMES, ImputeMethod, impute_table
 from medmcp_stats.tools._common import (
     PRIVACY,
@@ -47,6 +47,7 @@ class ImputeResult(TypedDict):
     _render: str
 
 
+@refuses_overwriting_inputs("table_path")
 def impute(
     table_path: Path,
     output_dir: Path,

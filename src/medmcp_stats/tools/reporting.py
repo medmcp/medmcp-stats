@@ -7,7 +7,7 @@ from typing import TypedDict, cast
 
 import pandas as pd
 
-from medmcp_stats.engine.data import output_file, resolve_column
+from medmcp_stats.engine.data import output_file, refuses_overwriting_inputs, resolve_column
 from medmcp_stats.engine.reporting import (
     METHOD_NAMES,
     AdjustMethod,
@@ -64,6 +64,7 @@ class AdjustResult(TypedDict):
     _render: str
 
 
+@refuses_overwriting_inputs("table_path")
 def adjust_pvalues(
     output_dir: Path,
     table_path: Path | None = None,
@@ -222,6 +223,7 @@ class ForestResult(TypedDict):
     _render: str
 
 
+@refuses_overwriting_inputs("table_path")
 def forest_plot(
     table_path: Path,
     output_dir: Path,
