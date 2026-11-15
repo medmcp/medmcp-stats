@@ -22,6 +22,7 @@ from medmcp_stats.tools._common import (
     TABLE_NOTES_RULE,
     load,
     p_text,
+    questions,
     records,
     table_notes,
     write_csv,
@@ -44,7 +45,9 @@ class AdjustResult(TypedDict):
             more than 40; read results_path).
         results_path: CSV: the input rows with ``p_adjusted`` and ``significant``.
         notes: Rows left out of the family and other caveats.
-        table_notes: How the table was read.
+        table_notes: How the table was read and how many rows each filter kept.
+        questions: Questions for the user before the result is interpreted (a
+            filter that keeps few rows, an unclear grouping); empty when none.
         _render: Mandatory display instructions for this result.
     """
 
@@ -57,6 +60,7 @@ class AdjustResult(TypedDict):
     results_path: str
     notes: list[str]
     table_notes: list[str]
+    questions: list[str]
     _render: str
 
 
@@ -103,6 +107,8 @@ def adjust_pvalues(
         method: ``fdr_bh`` (default), ``holm``, ``bonferroni`` or ``fdr_by``.
         alpha: Significance level (default 0.05).
         where: Row filters for the table, e.g. ``["term != Intercept"]``.
+            Operators: == != < <= > >=, in, startswith, endswith, contains,
+            matches (regex); ``not ...``; ``i`` prefix ignores case; is missing.
         sheet: Excel sheet name.
         filename: Output file stem.
 
@@ -112,11 +118,13 @@ def adjust_pvalues(
     if (table_path is None) == (p_values is None):
         raise ValueError("give either table_path with p_column, or p_values")
     read_notes: list[str] = []
+    read_questions: list[str] = []
     if table_path is not None:
         if not p_column:
             raise ValueError("name the p-value column with p_column")
         frame = load(table_path, sheet, where)
         read_notes = table_notes(frame)
+        read_questions = questions(frame)
         pcol = resolve_column(frame, p_column)
         lcol = resolve_column(frame, label_column) if label_column else None
         stem_name = filename or f"{Path(table_path).stem}_{method}"
@@ -165,6 +173,7 @@ def adjust_pvalues(
         results_path=write_csv(out, dest),
         notes=notes,
         table_notes=read_notes,
+        questions=read_questions,
         _render=(
             "DISPLAY RULES — follow exactly:\n"
             f"Say: {n_adj} of {len(p)} tests remain significant at alpha = {alpha} after "
@@ -194,7 +203,9 @@ class ForestResult(TypedDict):
         files: The plot as PNG, SVG and PDF.
         caption: Draft figure legend.
         notes: Rows not drawn, the scale choice, and warnings.
-        table_notes: How the table was read.
+        table_notes: How the table was read and how many rows each filter kept.
+        questions: Questions for the user before the result is interpreted (a
+            filter that keeps few rows, an unclear grouping); empty when none.
         _render: Mandatory display instructions for this result.
     """
 
@@ -207,6 +218,7 @@ class ForestResult(TypedDict):
     caption: str
     notes: list[str]
     table_notes: list[str]
+    questions: list[str]
     _render: str
 
 
@@ -254,6 +266,8 @@ def forest_plot(
         scale: ``auto``, ``difference`` (null 0) or ``ratio`` (null 1, log axis).
         drop_intercept: Leave out an intercept / const row (default True).
         where: Row filters, e.g. ``["term != age"]``.
+            Operators: == != < <= > >=, in, startswith, endswith, contains,
+            matches (regex); ``not ...``; ``i`` prefix ignores case; is missing.
         sheet: Excel sheet name.
         x_label: X-axis label (default: the estimate column and "(95% CI)").
         title: Figure title (journals usually want none).
@@ -292,6 +306,7 @@ def forest_plot(
         caption=caption,
         notes=data.notes,
         table_notes=table_notes(frame),
+        questions=questions(frame),
         _render=(
             "DISPLAY RULES — follow exactly:\n"
             "Give figure_path; the viewer shows the plot. Say which columns were drawn "

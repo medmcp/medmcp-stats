@@ -7,7 +7,14 @@ from typing import TypedDict
 
 from medmcp_stats.engine.data import output_file
 from medmcp_stats.engine.impute import METHOD_NAMES, ImputeMethod, impute_table
-from medmcp_stats.tools._common import PRIVACY, TABLE_NOTES_RULE, load, table_notes, write_csv
+from medmcp_stats.tools._common import (
+    PRIVACY,
+    TABLE_NOTES_RULE,
+    load,
+    questions,
+    table_notes,
+    write_csv,
+)
 
 
 class ImputeResult(TypedDict):
@@ -22,7 +29,9 @@ class ImputeResult(TypedDict):
         filled: Column -> number of values imputed (only where > 0).
         total_filled: Total values imputed.
         notes: Columns not imputed and why.
-        table_notes: How the table was read.
+        table_notes: How the table was read and how many rows each filter kept.
+        questions: Questions for the user before the result is interpreted (a
+            filter that keeps few rows, an unclear grouping); empty when none.
         _render: Mandatory display instructions for this result.
     """
 
@@ -34,6 +43,7 @@ class ImputeResult(TypedDict):
     total_filled: int
     notes: list[str]
     table_notes: list[str]
+    questions: list[str]
     _render: str
 
 
@@ -64,6 +74,8 @@ def impute(
             identifier columns).
         n_neighbors: Neighbours for ``knn``.
         where: Row filters.
+            Operators: == != < <= > >=, in, startswith, endswith, contains,
+            matches (regex); ``not ...``; ``i`` prefix ignores case; is missing.
         sheet: Excel sheet name.
         filename: Output file stem (default ``<table>_imputed``).
 
@@ -83,6 +95,7 @@ def impute(
         total_filled=sum(res.filled.values()),
         notes=res.notes,
         table_notes=table_notes(frame),
+        questions=questions(frame),
         _render=(
             "DISPLAY RULES — follow exactly:\n"
             "Report the method, total_filled and the filled count per column, and relay "

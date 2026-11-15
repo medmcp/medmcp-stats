@@ -8,7 +8,15 @@ from typing import TypedDict, cast
 import pandas as pd
 
 from medmcp_stats.engine import inference
-from medmcp_stats.engine.data import long_format, output_file
+from medmcp_stats.engine.data import (
+    FEW_ROWS_KEPT,
+    as_category,
+    group_column_questions,
+    long_format,
+    natural_order,
+    output_file,
+    where_mask,
+)
 from medmcp_stats.tools._common import (
     PRIVACY,
     TABLE_NOTES_RULE,
@@ -16,6 +24,7 @@ from medmcp_stats.tools._common import (
     load,
     num,
     p_text,
+    questions,
     records,
     table_notes,
     write_csv,
@@ -25,24 +34,98 @@ from medmcp_stats.tools._common import (
 
 
 class DescribeResult(TypedDict):
-    """Column overview of a table.
+    """Column overview of a table, optionally per group.
 
     Attributes:
         n_rows: Rows after filtering.
         n_columns: Number of columns.
-        columns: Per column: type, n, missing, unique, summary or level counts.
+        group_by: The grouping column, ``"groups"`` for groups defined by
+            conditions, or None when not grouped.
+        groups: Per group: label, n_rows and (for ``groups``) its definition;
+            empty when not grouped.
+        columns: Per column (and per group when grouped): type, n, missing,
+            unique, summary or level counts.
         summary_path: The overview as CSV.
+        notes: How the groups were formed (rows without a group, rows in two).
         table_notes: How the table was read (header row, decimal commas, empty
-            or unnamed columns); empty when nothing needed doing.
+            or unnamed columns) and how many rows each filter kept.
+        questions: Questions for the user before the result is interpreted (a
+            filter that keeps few rows, an unclear grouping); empty when none.
         _render: Mandatory display instructions for this result.
     """
 
     n_rows: int
     n_columns: int
+    group_by: str | None
+    groups: list[dict[str, object]]
     columns: list[dict[str, object]]
     summary_path: str
+    notes: list[str]
     table_notes: list[str]
+    questions: list[str]
     _render: str
+
+
+_MISSING_GROUP = "(missing)"
+
+
+def _group_parts(
+    frame: pd.DataFrame,
+    group_by: str | None,
+    groups: dict[str, str | list[str]] | None,
+) -> tuple[str | None, list[tuple[str, pd.DataFrame, str]], list[str], list[str]]:
+    """Split *frame* into (label, rows, definition) parts; notes and questions."""
+    notes: list[str] = []
+    asks: list[str] = []
+    if group_by and groups:
+        raise ValueError("give group_by (a column) or groups (conditions), not both")
+    if groups:
+        masks: dict[str, pd.Series] = {}
+        for label, conditions in groups.items():
+            conds = [conditions] if isinstance(conditions, str) else list(conditions)
+            masks[str(label)] = where_mask(frame, conds)
+        parts = [
+            (label, frame.loc[mask], " AND ".join([c] if isinstance(c, str) else c))
+            for (label, mask), c in zip(masks.items(), groups.values(), strict=True)
+        ]
+        counts = pd.concat(list(masks.values()), axis=1).sum(axis=1)
+        if (counts > 1).any():
+            asks.append(
+                f"{int((counts > 1).sum())} row(s) fall in more than one group and are "
+                "counted in each. Should the groups be exclusive?"
+            )
+        if (counts == 0).any():
+            notes.append(f"{int((counts == 0).sum())} row(s) are in none of the groups.")
+            if (counts == 0).sum() >= FEW_ROWS_KEPT * len(frame):
+                asks.append(
+                    f"{int((counts == 0).sum())} of {len(frame)} rows are in none of the "
+                    "groups. Is a group missing?"
+                )
+        empty = [label for label, mask in masks.items() if not mask.any()]
+        if empty:
+            asks.append(
+                f"Group(s) {', '.join(map(repr, empty))} matched no rows. Check the "
+                "conditions (spelling, case: istartswith ignores case)."
+            )
+        return "groups", parts, notes, asks
+    if not group_by:
+        return None, [], notes, asks
+    column = col(frame, group_by)
+    asks = group_column_questions(frame, column)
+    if asks:
+        return None, [], notes, asks
+    series = cast("pd.Series", frame[column])
+    labels = as_category(series)
+    order = natural_order(labels.dropna().tolist())
+    rest = frame.drop(columns=[column])
+    parts = [(label, rest.loc[labels == label], "") for label in order]
+    if series.isna().any():
+        parts.append((_MISSING_GROUP, rest.loc[series.isna()], ""))
+        notes.append(
+            f"{int(series.isna().sum())} row(s) have no {column}; they are the group "
+            f"{_MISSING_GROUP}."
+        )
+    return column, parts, notes, asks
 
 
 def describe_table(
@@ -50,6 +133,8 @@ def describe_table(
     output_dir: Path,
     where: list[str] | None = None,
     sheet: str | None = None,
+    group_by: str | None = None,
+    groups: dict[str, str | list[str]] | None = None,
 ) -> DescribeResult:
     """Summarise every column of a CSV/TSV/Excel table: type, missing values, summary.
 
@@ -59,38 +144,74 @@ def describe_table(
     median, IQR, range and skewness; categorical ones their level counts. Text columns
     with many distinct values (names, ids) are flagged, never listed.
 
+    Per group: ``group_by`` names a column holding the groups (``"sex"``), and
+    each group gets its own n, missingness and summaries. When the groups are only
+    encoded in another column (ids like ``sub-tbi01`` / ``sub-control01``), define
+    them with ``groups``: label -> filter condition(s), e.g. ``{"TBI":
+    "participant_id startswith sub-tbi", "control": "participant_id startswith
+    sub-control"}``. No splitting the file by hand. Grouping by an identifier
+    column is not done; the result then asks the user (``questions``) and suggests
+    the groups the id prefixes encode.
+
     Args:
         table_path: Absolute path to the table.
         output_dir: Workspace directory for the summary CSV.
-        where: Row filters, e.g. ``["sex == F", "age >= 40"]``.
+        where: Row filters (all must hold), e.g. ``["sex == F", "age >= 40",
+            "participant_id startswith sub-tbi"]``. Operators: ``== != < <= > >=``,
+            ``in`` / ``not in`` (comma list), ``startswith``, ``endswith``,
+            ``contains``, ``matches`` (regex); each also ``not ...`` and
+            case-insensitive with an ``i`` prefix (``istartswith``);
+            ``<column> is missing`` / ``is not missing``.
         sheet: Excel sheet name.
+        group_by: Column whose values are the groups.
+        groups: Groups defined by filter conditions (label -> condition or list
+            of conditions), instead of ``group_by``.
 
     Returns:
         A :class:`DescribeResult`.
     """
     frame = load(table_path, sheet, where)
-    table = inference.describe_table(frame)
-    dest = output_file(output_dir, None, f"describe_{Path(table_path).stem}", ".csv")
+    by, parts, group_notes, group_asks = _group_parts(frame, group_by, groups)
+    if parts:
+        table = inference.describe_by_group([(label, rows) for label, rows, _ in parts])
+    else:
+        table = inference.describe_table(frame)
+    stem = f"describe_{Path(table_path).stem}" + (f"_by_{by}" if by else "")
+    dest = output_file(output_dir, None, stem, ".csv")
+    grouped = (
+        "Grouped (group_by is set): show one table with a row per column and a block "
+        "of columns per group (n, missing, median [IQR] or level counts), the group "
+        "sizes first; skip identifier columns. "
+        if by
+        else ""
+    )
     return DescribeResult(
         n_rows=len(frame),
         n_columns=frame.shape[1],
+        group_by=by,
+        groups=[
+            {"group": label, "n_rows": len(rows), **({"definition": d} if d else {})}
+            for label, rows, d in parts
+        ],
         columns=[
             {k: v for k, v in row.items() if v not in (None, "")} for row in records(table, 3)
         ],
         summary_path=write_csv(table, dest),
+        notes=group_notes,
         table_notes=table_notes(frame),
+        questions=questions(frame) + group_asks,
         _render=(
             "DISPLAY RULES — follow exactly:\n"
-            "Show a compact table: column, type, n, missing (and missing_pct), and the "
+            + grouped
+            + "Show a compact table: column, type, n, missing (and missing_pct), and the "
             "summary (median [IQR] for numeric, level counts for categorical). Point out "
             "columns with many missing values, columns that look ordinal (few distinct "
             "values) and clearly skewed ones (|skewness| > 1: prefer median [IQR] and "
-            "non-parametric tests, or a log scale). These are hints; the user chooses.\n"
-            + PRIVACY
-            + "\n"
-            + TABLE_NOTES_RULE
-            + "\n"
-            "NEXT ACTION: ask which comparison or figure the user wants."
+            "non-parametric tests, or a log scale). These are hints; the user chooses. "
+            "Relay every note.\n" + PRIVACY + "\n" + TABLE_NOTES_RULE + "\n"
+            "NEXT ACTION: if questions is not empty, ask them (grouping was not applied "
+            "when group_by is None but a grouping was asked for); otherwise ask which "
+            "comparison or figure the user wants."
         ),
     )
 
@@ -111,7 +232,9 @@ class AssumptionResult(TypedDict):
         reason: Why.
         notes: Caveats.
         table_notes: How the table was read (header row, decimal commas, empty
-            or unnamed columns); empty when nothing needed doing.
+            or unnamed columns) and how many rows each filter kept.
+        questions: Questions for the user before the result is interpreted (a
+            filter that keeps few rows, an unclear grouping); empty when none.
         _render: Mandatory display instructions for this result.
     """
 
@@ -124,6 +247,7 @@ class AssumptionResult(TypedDict):
     reason: str
     notes: list[str]
     table_notes: list[str]
+    questions: list[str]
     _render: str
 
 
@@ -136,7 +260,7 @@ def _groups(
     where: list[str] | None,
     sheet: str | None,
     order: list[str] | None,
-) -> tuple[inference.GroupData, str, str, list[str]]:
+) -> tuple[inference.GroupData, str, str, list[str], list[str]]:
     frame = load(table_path, sheet, where)
     if isinstance(y, list) and len(y) == 1:
         y = y[0]
@@ -150,7 +274,7 @@ def _groups(
     if group is None:
         raise ValueError("give the grouping column x")
     gd = inference.group_data(data, value=value, group=group, subject=sub, order=order)
-    return gd, value, group, table_notes(frame)
+    return gd, value, group, table_notes(frame), questions(frame)
 
 
 def check_assumptions(
@@ -175,13 +299,15 @@ def check_assumptions(
         subject: Subject id column for paired data in long format.
         paired: Several ``y`` columns are repeated measures of each row.
         where: Row filters, e.g. ``["sex == F"]``.
+            Operators: == != < <= > >=, in, startswith, endswith, contains,
+            matches (regex); ``not ...``; ``i`` prefix ignores case; is missing.
         sheet: Excel sheet name.
         order: Group order.
 
     Returns:
         An :class:`AssumptionResult`.
     """
-    gd, _, _, notes = _groups(table_path, y, x, subject, paired, where, sheet, order)
+    gd, _, _, notes, asks = _groups(table_path, y, x, subject, paired, where, sheet, order)
     checks = inference.check_assumptions(gd)
     variance: dict[str, object] | None = None
     if checks.variance_test:
@@ -203,6 +329,7 @@ def check_assumptions(
         reason=checks.reason,
         notes=checks.notes,
         table_notes=notes,
+        questions=asks,
         _render=(
             "DISPLAY RULES — follow exactly:\n"
             "Report per group: n, Shapiro-Wilk p and whether normality holds; then Levene's "
@@ -243,7 +370,9 @@ class CompareResult(TypedDict):
         report_sentence: A results sentence for a manuscript.
         results_path: Descriptives, test and post-hoc tables as CSV.
         table_notes: How the table was read (header row, decimal commas, empty
-            or unnamed columns); empty when nothing needed doing.
+            or unnamed columns) and how many rows each filter kept.
+        questions: Questions for the user before the result is interpreted (a
+            filter that keeps few rows, an unclear grouping); empty when none.
         _render: Mandatory display instructions for this result.
     """
 
@@ -264,6 +393,7 @@ class CompareResult(TypedDict):
     report_sentence: str
     results_path: str
     table_notes: list[str]
+    questions: list[str]
     _render: str
 
 
@@ -349,13 +479,15 @@ def compare_groups(
         p_adjust: Correction for pairwise tests: ``holm``, ``bonferroni``, ``fdr_bh``,
             ``none``.
         where: Row filters, e.g. ``["sex == F", "age >= 40"]``.
+            Operators: == != < <= > >=, in, startswith, endswith, contains,
+            matches (regex); ``not ...``; ``i`` prefix ignores case; is missing.
         sheet: Excel sheet name.
         order: Group order.
 
     Returns:
         A :class:`CompareResult`.
     """
-    gd, value, group, notes = _groups(table_path, y, x, subject, paired, where, sheet, order)
+    gd, value, group, notes, asks = _groups(table_path, y, x, subject, paired, where, sheet, order)
     res = inference.compare(gd, method=method, posthoc=posthoc, p_adjust=p_adjust)
     wide = group == "variable"
     value_label = "_vs_".join(gd.order) if wide else value
@@ -436,6 +568,7 @@ def compare_groups(
         report_sentence=_sentence(res, subject_text, scope),
         results_path=str(dest),
         table_notes=notes,
+        questions=asks,
         _render=(
             "DISPLAY RULES — follow exactly:\n"
             "State the test and why it was used, then statistic, p_text and effect size. "
@@ -480,7 +613,9 @@ class CorrelationResult(TypedDict):
         advisory: Non-binding notes.
         report_sentence: A results sentence for a manuscript.
         table_notes: How the table was read (header row, decimal commas, empty
-            or unnamed columns); empty when nothing needed doing.
+            or unnamed columns) and how many rows each filter kept.
+        questions: Questions for the user before the result is interpreted (a
+            filter that keeps few rows, an unclear grouping); empty when none.
         _render: Mandatory display instructions for this result.
     """
 
@@ -495,6 +630,7 @@ class CorrelationResult(TypedDict):
     advisory: list[str]
     report_sentence: str
     table_notes: list[str]
+    questions: list[str]
     _render: str
 
 
@@ -520,6 +656,8 @@ def correlate(
         method: ``auto``, ``pearson``, ``spearman`` or ``kendall``.
         covariates: Columns to control for (partial correlation).
         where: Row filters, e.g. ``["subtype == RRMS"]``.
+            Operators: == != < <= > >=, in, startswith, endswith, contains,
+            matches (regex); ``not ...``; ``i`` prefix ignores case; is missing.
         sheet: Excel sheet name.
 
     Returns:
@@ -550,6 +688,7 @@ def correlate(
         advisory=res.advisory,
         report_sentence=sentence,
         table_notes=table_notes(frame),
+        questions=questions(frame),
         _render=(
             "DISPLAY RULES — follow exactly:\n"
             "Report method and why, coefficient with 95% CI, p_text and n. Relay every "
@@ -584,7 +723,9 @@ class ContingencyResult(TypedDict):
         advisory: Non-binding notes.
         results_path: The tables as CSV.
         table_notes: How the table was read (header row, decimal commas, empty
-            or unnamed columns); empty when nothing needed doing.
+            or unnamed columns) and how many rows each filter kept.
+        questions: Questions for the user before the result is interpreted (a
+            filter that keeps few rows, an unclear grouping); empty when none.
         _render: Mandatory display instructions for this result.
     """
 
@@ -600,6 +741,7 @@ class ContingencyResult(TypedDict):
     advisory: list[str]
     results_path: str
     table_notes: list[str]
+    questions: list[str]
     _render: str
 
 
@@ -625,6 +767,8 @@ def contingency_test(
         columns: Categorical column for the table columns.
         method: ``auto``, ``chi2`` or ``fisher``.
         where: Row filters.
+            Operators: == != < <= > >=, in, startswith, endswith, contains,
+            matches (regex); ``not ...``; ``i`` prefix ignores case; is missing.
         sheet: Excel sheet name.
 
     Returns:
@@ -667,6 +811,7 @@ def contingency_test(
         advisory=res.advisory,
         results_path=str(dest),
         table_notes=table_notes(frame),
+        questions=questions(frame),
         _render=(
             "DISPLAY RULES — follow exactly:\n"
             "Show the observed counts table, then the test and why, the statistic, p_text, "

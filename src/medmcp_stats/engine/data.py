@@ -8,11 +8,12 @@ already has can be analysed directly.
 from __future__ import annotations
 
 import csv
+import difflib
 import gzip
 import io
 import re
 from collections import Counter
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import cast
@@ -37,11 +38,35 @@ _UNSUPPORTED_HINTS = {
 
 # Row filters are parsed, never evaluated: `pandas.query` runs expressions, and a
 # filter string reaches here from the model.
-_WHERE_RE = re.compile(
-    r"^\s*(?P<col>`[^`]+`|\"[^\"]+\"|'[^']+'|.+?)\s*"
-    r"(?P<op>==|!=|<=|>=|<|>|=|\s+not\s+in\s+|\s+in\s+)\s*(?P<val>.+?)\s*$",
+_COMPARE_OPS = ("==", "!=", "<=", ">=", "<", ">", "=")
+_TEXT_OPS = ("startswith", "endswith", "contains", "matches")
+_WORD_OPS = (
+    "in",
+    *_TEXT_OPS,
+    *(f"i{op}" for op in _TEXT_OPS),
+    "regex",
+    "iregex",
+)
+# What the error messages list as valid.
+WHERE_OPERATORS = (
+    "== (or =), !=, <, <=, >, >= (numbers; == and != also text); "
+    "in / not in (comma-separated list); "
+    "startswith, endswith, contains, matches (regular expression, also 'regex'), "
+    "each also as 'not <op>' and case-insensitive with an i prefix "
+    "(istartswith, icontains, imatches); "
+    "is missing / is not missing"
+)
+_OP_FIND = re.compile(
+    r"\s*(?:==|!=|<=|>=|<|>|=)\s*"
+    r"|\s+(?:not\s+)?(?:" + "|".join(sorted(_WORD_OPS, key=len, reverse=True)) + r")\s+",
     re.IGNORECASE,
 )
+_MISSING_RE = re.compile(
+    r"^\s*(?P<col>.+?)\s+is\s+(?P<neg>not\s+)?(?:missing|empty|null)\s*$", re.I
+)
+_UNKNOWN_OP_RE = re.compile(r"^\s*(?P<col>`[^`]+`|\S+)\s+(?P<op>[A-Za-z_~!=<>]+)\s+\S")
+# A filter keeping fewer than this share of the rows is asked about, not trusted.
+FEW_ROWS_KEPT = 0.25
 
 
 # Cells that mean "no value" in exported clinical tables, beyond pandas' own
@@ -620,19 +645,67 @@ def read_table(path: str | Path, sheet: str | None = None) -> pd.DataFrame:
     return frame
 
 
+def _norm(name: object) -> str:
+    """A column name without case, spaces, underscores or punctuation."""
+    return re.sub(r"[^0-9a-z]+", "", str(name).casefold())
+
+
+class ColumnNotFoundError(KeyError):
+    """A column name that matches no column, or several; carries user questions."""
+
+    def __init__(self, message: str, questions: list[str]) -> None:
+        """Keep the plain message (KeyError would quote it) and the questions."""
+        super().__init__(message)
+        self.message = message
+        self.questions = questions
+
+    def __str__(self) -> str:
+        """The message without KeyError's quotes."""
+        return self.message
+
+
+def _ask(questions: Sequence[str]) -> str:
+    return " QUESTIONS for the user (ask, do not guess): " + " ".join(
+        f"({i}) {q}" for i, q in enumerate(questions, 1)
+    )
+
+
 def resolve_column(frame: pd.DataFrame, name: str) -> str:
-    """Return the actual column name for *name*, matching case-insensitively.
+    """Return the actual column name for *name*.
+
+    An exact name wins; then a single match ignoring case, then a single match
+    ignoring case, spaces, underscores and punctuation (``disease subtype`` finds
+    ``Disease_Subtype``). Several matches, or none, are never guessed.
 
     Raises:
-        KeyError: If no column matches, listing the available ones.
+        ColumnNotFoundError: (a KeyError) If no column or several columns match;
+            the message lists the candidates and the question to ask the user.
     """
     if name in frame.columns:
         return name
+    columns = [str(c) for c in frame.columns]
     wanted = name.strip().casefold()
-    matches = [str(c) for c in frame.columns if str(c).casefold() == wanted]
-    if len(matches) == 1:
-        return matches[0]
-    raise KeyError(f"column {name!r} not found; available columns: {list(frame.columns)}")
+    for matches in (
+        [c for c in columns if c.casefold() == wanted],
+        [c for c in columns if _norm(c) == _norm(name) and _norm(name)],
+    ):
+        if len(matches) == 1:
+            return matches[0]
+        if len(matches) > 1:
+            question = f"Which column is meant by {name!r}: {', '.join(map(repr, matches))}?"
+            raise ColumnNotFoundError(
+                f"column {name!r} matches several columns: {matches}." + _ask([question]),
+                [question],
+            )
+    by_norm = {_norm(c): c for c in columns}
+    close = [by_norm[m] for m in difflib.get_close_matches(_norm(name), list(by_norm), n=3)]
+    close += [c for c in columns if _norm(name) and _norm(name) in _norm(c) and c not in close][:3]
+    message = f"column {name!r} not found; available columns: {columns}."
+    if close:
+        questions = [f"Did you mean {' or '.join(map(repr, close))} for {name!r}?"]
+    else:
+        questions = [f"Which column holds {name!r}? The table has: {', '.join(columns)}."]
+    raise ColumnNotFoundError(message + _ask(questions), questions)
 
 
 def _unquote(text: str) -> str:
@@ -647,61 +720,306 @@ def _coerce(values: list[str], series: pd.Series) -> list[object]:
         try:
             return [float(v) for v in values]
         except ValueError as exc:
-            raise ValueError(f"column {series.name!r} is numeric; got {values}") from exc
+            raise ValueError(
+                f"column {series.name!r} is numeric; got {values}. Compare it with a "
+                "number, or use a text operator (startswith, contains, matches) on it."
+            ) from exc
     return list(values)
 
 
-def apply_where(frame: pd.DataFrame, where: Sequence[str] | None) -> pd.DataFrame:
-    """Keep the rows matching every condition in *where*.
+@dataclass
+class _Condition:
+    column: str
+    op: str  # normalised: ==, !=, <, <=, >, >=, in, startswith, ..., missing
+    value: str
+    negate: bool = False
+    ignore_case: bool = False
 
-    Each condition is ``"<column> <op> <value>"`` with op one of ``== != < <= > >=``,
-    ``in`` or ``not in`` (comma-separated values), e.g. ``"sex == F"``,
-    ``"age >= 40"``, ``"subtype in RRMS, SPMS"``. Column names with spaces may be
-    quoted with backticks.
+
+def _parse_condition(frame: pd.DataFrame, condition: str) -> _Condition:
+    """Split ``<column> <op> <value>``; the column must exist in *frame*.
+
+    Every place an operator could start is tried, left to right, and the first
+    split whose left side is a column wins, so column names holding ``in`` or
+    ``=`` work unquoted.
+    """
+    missing = _MISSING_RE.match(condition)
+    if missing:
+        col = resolve_column(frame, _unquote(missing["col"]))
+        return _Condition(col, "missing", "", negate=bool(missing["neg"]))
+    first_error: ColumnNotFoundError | None = None
+    for found in _OP_FIND.finditer(condition):
+        left, right = condition[: found.start()], condition[found.end() :]
+        if not left.strip() or not right.strip():
+            continue
+        try:
+            col = resolve_column(frame, _unquote(left))
+        except ColumnNotFoundError as exc:
+            first_error = first_error or exc
+            continue
+        op = " ".join(found.group().split()).lower()
+        negate = op.startswith("not ")
+        op = op.removeprefix("not ").strip()
+        if op == "=":
+            op = "=="
+        ignore_case = False
+        if op in {f"i{t}" for t in _TEXT_OPS} | {"iregex"}:
+            op, ignore_case = op[1:], True
+        if op == "regex":
+            op = "matches"
+        return _Condition(col, op, _unquote(right), negate, ignore_case)
+    unknown = _UNKNOWN_OP_RE.match(condition)
+    if unknown:
+        try:
+            resolve_column(frame, _unquote(unknown["col"]))
+        except ColumnNotFoundError:
+            pass
+        else:
+            raise ValueError(
+                f"unknown operator {unknown['op']!r} in filter {condition!r}; valid "
+                f"operators: {WHERE_OPERATORS}. Example: 'participant_id startswith sub-tbi'."
+            )
+    if first_error is not None:
+        raise ColumnNotFoundError(
+            f"filter {condition!r}: {first_error.message}", first_error.questions
+        )
+    raise ValueError(
+        f"cannot parse filter {condition!r}; use '<column> <op> <value>', e.g. "
+        f"'age >= 40', 'group in A, B' or 'id startswith sub-tbi'. Valid operators: "
+        f"{WHERE_OPERATORS}."
+    )
+
+
+def _labels(series: pd.Series) -> pd.Series:
+    """Cells as text for text operators (``2.0`` reads ``2``); missing stays missing."""
+
+    def label(v: object) -> object:
+        return None if cast("bool", pd.isna(v)) else category_label(v)
+
+    return series.map(label)
+
+
+def _text_test(cond: _Condition) -> Callable[[object], bool]:
+    """The cell test for a text operator (startswith, endswith, contains, matches)."""
+    flags = re.IGNORECASE if cond.ignore_case else 0
+    if cond.op == "matches":
+        try:
+            pattern = re.compile(cond.value, flags)
+        except re.error as exc:
+            raise ValueError(
+                f"filter on {cond.column!r}: {cond.value!r} is not a valid regular "
+                f"expression ({exc}). For a plain prefix use startswith."
+            ) from exc
+    else:
+        escaped = re.escape(cond.value)
+        pattern = re.compile(
+            {"startswith": f"^{escaped}", "endswith": f"{escaped}$"}.get(cond.op, escaped),
+            flags,
+        )
+
+    def test(value: object) -> bool:
+        return _present(value) and pattern.search(str(value)) is not None
+
+    return test
+
+
+def _present(value: object) -> bool:
+    return value is not None and not cast("bool", pd.isna(value))
+
+
+def _condition_mask(frame: pd.DataFrame, cond: _Condition) -> pd.Series:
+    series = cast("pd.Series", frame[cond.column])
+    op = cond.op
+    if op == "missing":
+        hit = series.isna()
+    elif op in _TEXT_OPS:
+        hit = _labels(series).map(_text_test(cond)).astype(bool)
+    elif op == "in":
+        values = _coerce([_unquote(v) for v in cond.value.split(",") if v.strip()], series)
+        hit = series.isin(values) | _labels(series).isin([category_label(v) for v in values])
+    elif op in ("==", "!="):
+        (value,) = _coerce([cond.value], series)
+        hit = (series == value) | (_labels(series) == category_label(value))
+        if op == "!=":
+            hit = ~hit
+    else:
+        if not pd.api.types.is_numeric_dtype(series):
+            raise ValueError(
+                f"{op} needs a numeric column; {cond.column!r} is not numeric. For text "
+                f"use ==, in, startswith, contains or matches. Valid operators: "
+                f"{WHERE_OPERATORS}."
+            )
+        (value,) = _coerce([cond.value], series)
+        number = cast("pd.Series", pd.to_numeric(series, errors="coerce"))
+        hit = {
+            "<": number < value,
+            "<=": number <= value,
+            ">": number > value,
+            ">=": number >= value,
+        }[op]
+    hit = cast("pd.Series", hit.fillna(False).astype(bool))
+    return ~hit if cond.negate else hit
+
+
+def _describe(cond: _Condition) -> str:
+    prefix = "not " if cond.negate else ""
+    if cond.op == "missing":
+        return f"{cond.column} is {prefix}missing"
+    op = ("i" if cond.ignore_case else "") + cond.op
+    return f"{cond.column} {prefix}{op} {cond.value}"
+
+
+def _case_hint(frame: pd.DataFrame, cond: _Condition) -> str:
+    """For a text filter keeping nothing: what ignoring case would keep."""
+    if cond.negate or cond.op not in (*_TEXT_OPS, "==", "in"):
+        return ""
+    series = cast("pd.Series", frame[cond.column])
+    if pd.api.types.is_numeric_dtype(series):
+        return ""
+    text = _labels(series).dropna().astype(str).str.casefold()
+    if cond.op in ("==", "in"):
+        wanted = (
+            {v.strip().casefold() for v in cond.value.split(",")}
+            if cond.op == "in"
+            else {cond.value.casefold()}
+        )
+        n = int(text.isin(wanted).sum())
+        return f" Ignoring case, {n} row(s) match; check the spelling." if n else ""
+    if cond.ignore_case:
+        return ""
+    loose = _Condition(cond.column, cond.op, cond.value, ignore_case=True)
+    n = int(_condition_mask(frame, loose).sum())
+    return f" Case-insensitive 'i{cond.op}' keeps {n} row(s)." if n else ""
+
+
+def apply_where(frame: pd.DataFrame, where: Sequence[str] | None) -> pd.DataFrame:
+    """Keep the rows matching every condition in *where* (AND).
+
+    Each condition is ``"<column> <op> <value>"``: ``== != < <= > >=``, ``in`` /
+    ``not in`` (comma-separated values), the text operators ``startswith``,
+    ``endswith``, ``contains`` and ``matches`` (a regular expression searched in
+    the cell; ``regex`` is the same), each with ``not`` and with an ``i`` prefix
+    for any case (``istartswith``), and ``<column> is missing`` / ``is not
+    missing``. E.g. ``"sex == F"``, ``"age >= 40"``, ``"subtype in RRMS, SPMS"``,
+    ``"participant_id startswith sub-tbi"``. Column names with spaces may be
+    quoted with backticks. ``not`` keeps rows with an empty cell in that column;
+    add ``is not missing`` to drop them.
+
+    The result's ``attrs`` carry ``where_notes`` (rows kept per condition) and
+    ``questions`` (a filter that keeps fewer than a quarter of the rows).
 
     Raises:
-        ValueError: If a condition cannot be parsed, or nothing is left.
-        KeyError: If a column does not exist.
+        ValueError: If a condition cannot be parsed (the message lists the valid
+            operators), or nothing is left.
+        ColumnNotFoundError: (a KeyError) If a column does not exist or is
+            ambiguous; the message names the candidates.
     """
     if not where:
         return frame
     mask = pd.Series(True, index=frame.index)
+    notes: list[str] = []
+    questions: list[str] = []
+    n_total = len(frame)
     for condition in where:
-        match = _WHERE_RE.match(condition)
-        if match is None:
+        cond = _parse_condition(frame, condition)
+        hit = _condition_mask(frame, cond)
+        before = int(mask.sum())
+        mask &= hit
+        after = int(mask.sum())
+        label = _describe(cond)
+        notes.append(f"Filter '{label}': {after} of {before} rows kept.")
+        if after == 0:
             raise ValueError(
-                f"cannot parse filter {condition!r}; use '<column> <op> <value>', "
-                "e.g. 'age >= 40' or 'group in A, B'"
+                f"no rows left after filtering with {list(where)}: '{label}' kept 0 of "
+                f"{before} rows ({int(hit.sum())} of {n_total} match it alone)."
+                + _case_hint(frame, cond)
             )
-        col = resolve_column(frame, _unquote(match["col"]))
-        op = match["op"].strip().lower()
-        series = cast("pd.Series", frame[col])
-        raw = _unquote(match["val"])
-        if op in ("in", "not in"):
-            values = _coerce([_unquote(v) for v in raw.split(",") if v.strip()], series)
-            hit = series.isin(values) | series.astype(str).isin([str(v) for v in values])
-            mask &= ~hit if op == "not in" else hit
-            continue
-        (value,) = _coerce([raw], series)
-        if op in ("==", "="):
-            mask &= (series == value) | (series.astype(str) == str(value))
-        elif op == "!=":
-            mask &= (series != value) & (series.astype(str) != str(value))
-        else:
-            if not pd.api.types.is_numeric_dtype(series):
-                raise ValueError(f"{op} needs a numeric column; {col!r} is not numeric")
-            numeric = cast("pd.Series", pd.to_numeric(series, errors="coerce"))
-            compare = {
-                "<": numeric < value,
-                "<=": numeric <= value,
-                ">": numeric > value,
-                ">=": numeric >= value,
-            }[op]
-            mask &= compare
     kept = frame.loc[mask]
-    if kept.empty:
-        raise ValueError(f"no rows left after filtering with {list(where)}")
+    if len(kept) < FEW_ROWS_KEPT * n_total:
+        questions.append(
+            f"The filters {list(where)} keep {len(kept)} of {n_total} rows "
+            f"({100 * len(kept) / n_total:.0f} %). Is that the intended subset?"
+        )
+    kept.attrs["where_notes"] = notes
+    kept.attrs["questions"] = questions
     return kept
+
+
+def where_mask(frame: pd.DataFrame, conditions: Sequence[str]) -> pd.Series:
+    """Which rows match every condition (the :func:`apply_where` syntax).
+
+    Unlike :func:`apply_where` it does not refuse zero matching rows.
+    """
+    mask = pd.Series(True, index=frame.index)
+    for condition in conditions:
+        mask &= _condition_mask(frame, _parse_condition(frame, condition))
+    return mask
+
+
+# More groups than this are asked about: a summary per group stops being readable.
+MAX_GROUPS = 20
+_TRAILING_NUMBER = re.compile(r"[\W_]*\d+$")
+
+
+def id_prefix_groups(frame: pd.DataFrame, column: str) -> dict[str, tuple[str, int]]:
+    """Groups an identifier column's values encode, as ``{prefix: (condition, rows)}``.
+
+    ``sub-tbi01 ... sub-control12`` give ``{"sub-tbi": "participant_id startswith
+    sub-tbi", 14), "sub-control": ...}``: the text before a trailing number. Empty when
+    the values do not split into 2 to :data:`MAX_GROUPS` prefixes of at least two
+    rows each. Only suggested to the user, never applied unasked.
+    """
+    values = cast("pd.Series", frame[column]).dropna().astype(str)
+    if values.empty or not values.str.contains(r"\d$").all():
+        return {}
+    prefixes = values.str.replace(_TRAILING_NUMBER, "", regex=True)
+    counts = prefixes.value_counts()
+    if not 2 <= len(counts) <= MAX_GROUPS or (counts < 2).any() or (counts.index == "").any():
+        return {}
+    names = [str(p) for p in counts.index]
+    nested = any(a != b and b.startswith(a) for a in names for b in names)
+    quoted = f"`{column}`" if " " in column else column
+    return {
+        name: (
+            (
+                f"{quoted} matches ^{re.escape(name)}[\\W_]*\\d+$"
+                if nested
+                else f"{quoted} startswith {name}"
+            ),
+            int(counts[name]),
+        )
+        for name in names
+    }
+
+
+def group_column_questions(frame: pd.DataFrame, column: str) -> list[str]:
+    """Questions when *column* is not a usable grouping.
+
+    It identifies rows (one value per row) or has too many groups; empty when it
+    is fine to group by.
+    """
+    series = cast("pd.Series", frame[column]).dropna()
+    n_groups = int(series.nunique())
+    one_per_row = n_groups == len(series) and len(series) > MAX_GROUPS // 2
+    if not (looks_like_id(frame, column) or one_per_row or n_groups > MAX_GROUPS):
+        return []
+    why = (
+        "identifies rows (one value per row)"
+        if looks_like_id(frame, column) or one_per_row
+        else f"has {n_groups} distinct values (more than {MAX_GROUPS} groups)"
+    )
+    question = f"{column!r} {why}, so it was not used to group. "
+    suggested = id_prefix_groups(frame, column)
+    if suggested:
+        parts = ", ".join(f"{name} ({n} rows)" for name, (_, n) in suggested.items())
+        groups = {name: cond for name, (cond, _) in suggested.items()}
+        question += (
+            f"Its values start with {len(suggested)} prefixes: {parts}. Group by these, "
+            f"i.e. groups={groups}? Or which other column holds the groups?"
+        )
+    else:
+        question += "Which column holds the groups?"
+    return [question]
 
 
 _ID_NAME = re.compile(r"(^|[^a-z])(id|ids|pid|mrn|patient|subject|case)([^a-z]|$)", re.I)

@@ -959,7 +959,9 @@ def describe_table(frame: pd.DataFrame, max_levels: int = 12) -> pd.DataFrame:
             "unique": int(series.nunique(dropna=True)),
         }
         text_values = cast("pd.Series", series[values.isna() & series.notna()])
-        if is_numeric and looks_like_id(frame, str(col)):
+        if series.notna().sum() == 0:
+            row.update({"type": "empty (no values)", "levels": ""})
+        elif is_numeric and looks_like_id(frame, str(col)):
             row.update({"type": "identifier (numeric codes)", "levels": ""})
         elif is_numeric and len(text_values):
             # '<5' or '>90' next to numbers: a mean of the rest would be wrong.
@@ -1003,3 +1005,19 @@ def describe_table(frame: pd.DataFrame, max_levels: int = 12) -> pd.DataFrame:
                 )
         rows.append(row)
     return pd.DataFrame(rows)
+
+
+def describe_by_group(
+    parts: Sequence[tuple[str, pd.DataFrame]], max_levels: int = 12
+) -> pd.DataFrame:
+    """:func:`describe_table` for each ``(group label, rows)``, stacked.
+
+    A ``group`` column comes first: per group n, missing values and the same
+    summaries (pandas).
+    """
+    tables: list[pd.DataFrame] = []
+    for label, part in parts:
+        table = describe_table(part, max_levels) if len(part) else pd.DataFrame()
+        table.insert(0, "group", label)
+        tables.append(table)
+    return pd.concat(tables, ignore_index=True)

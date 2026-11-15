@@ -65,7 +65,13 @@ stay as they were downloaded.
    to treat them; never clean the file yourself. Use the exact column names it
    reports in every later call; never guess them. Note columns with few distinct values (ordinal scores such as EDSS),
    skewed columns, and columns with missing values. `describe_table` is also the
-   data-quality / missingness report.
+   data-quality / missingness report. Per group: `group_by="sex"`, or, when the
+   groups are only in an id (`sub-tbi01`, `sub-control01`), `groups={"TBI":
+   "participant_id startswith sub-tbi", "control": "participant_id startswith
+   sub-control"}`. Never split a table with bash or Python: `where` takes
+   `startswith`, `endswith`, `contains`, `matches` (regex), `in`, comparisons,
+   `is missing`, `not ...` and `i`-prefixed any-case forms in every tool. When a
+   result has `questions`, ask the user them before interpreting it.
 2. **Clarify the question if it is ambiguous**: which outcome, which groups, whether
    measurements are paired (same patients at two timepoints), and any subset (e.g.
    "only RRMS" → `where=["subtype == RRMS"]`). Ask at most one question.
