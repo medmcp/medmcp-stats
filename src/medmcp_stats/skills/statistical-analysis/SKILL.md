@@ -1,9 +1,9 @@
 ---
 name: statistical-analysis
 description: >
-  Every statistic, table and figure, from a clinical table (CSV, TSV, Excel) or
-  from numbers typed in the chat (p-values a reviewer wants corrected,
-  proportions or an effect size for a sample size):
+  Every statistic, table and figure, from a clinical table (CSV, TSV, Excel,
+  Stata / SPSS / SAS) or from numbers typed in the chat (p-values a reviewer
+  wants corrected, proportions or an effect size for a sample size):
   describe the data and its missingness, frequencies (value counts, top N),
   Table 1, compare groups, correlate,
   regression (linear, logistic, ordinal, mixed), survival (Kaplan-Meier, Cox),
@@ -57,8 +57,13 @@ stay as they were downloaded.
 1. **Find the table and its columns.** Call `describe_table` on a table you have not
    seen yet, straight on the file: do not `cat` it or parse it with Python first. It
    reads `;`-separated exports, decimal commas, title or group-label rows above the
-   header and `na`/`-` cells, and says how it read the table (`table_notes`). Use the exact column names it reports in every later call; never guess
-   them. Note columns with few distinct values (ordinal scores such as EDSS),
+   header, files without a header, `na`/`-`/'Not Available' cells, Windows-1252 and
+   UTF-16 exports and Stata/SPSS/SAS files, and says how it read the table
+   (`table_notes`): tell the user when a note says the file looks truncated, rows
+   are duplicated, summary rows were left out, or a workbook has other sheets.
+   When a tool refuses a column with values like `<5` or `>90`, ask the user how
+   to treat them; never clean the file yourself. Use the exact column names it
+   reports in every later call; never guess them. Note columns with few distinct values (ordinal scores such as EDSS),
    skewed columns, and columns with missing values. `describe_table` is also the
    data-quality / missingness report.
 2. **Clarify the question if it is ambiguous**: which outcome, which groups, whether

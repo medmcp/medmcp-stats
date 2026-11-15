@@ -2,8 +2,8 @@
 
 An [MCP](https://modelcontextprotocol.io) stack for **statistical analysis and
 publication-quality figures** in the [medmcp](https://github.com/medmcp) ecosystem.
-A clinician points the agent at a table already in the workspace (CSV, TSV or
-Excel) and asks for a Table 1, a comparison, a model or a figure; a local LLM
+A clinician points the agent at a table already in the workspace (CSV, TSV,
+Excel, or a Stata / SPSS / SAS file) and asks for a Table 1, a comparison, a model or a figure; a local LLM
 picks the tools, and every call is gated behind an explicit user approval.
 
 Every statistic, table and figure computed from a table lives here: descriptive
@@ -102,6 +102,7 @@ Python libraries from PyPI, each under its own licence:
 | [matplotlib](https://matplotlib.org) | figures | PSF-based (matplotlib licence) |
 | [seaborn](https://seaborn.pydata.org) | figures | BSD-3-Clause |
 | [openpyxl](https://openpyxl.readthedocs.io) | reading `.xlsx` tables | MIT |
+| [pyreadstat](https://github.com/Roche/pyreadstat) | reading SPSS `.sav` and SAS `.xpt` / `.sas7bdat` files | Apache-2.0 |
 | [Liberation fonts](https://github.com/liberationfonts/liberation-fonts) | figure text (metric-compatible with Arial and Times New Roman) | SIL OFL 1.1 |
 
 ### Citation

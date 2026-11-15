@@ -1,8 +1,8 @@
 """Reading tables, resolving column names, filtering rows, and shaping data.
 
-Every tool takes a path to a table in the workspace (CSV, TSV, or Excel) rather
-than an intermediate format, so a spreadsheet a clinician already has can be
-analysed directly.
+Every tool takes a path to a table in the workspace (CSV, TSV, Excel, Stata,
+SPSS or SAS) rather than an intermediate format, so a spreadsheet a clinician
+already has can be analysed directly.
 """
 
 from __future__ import annotations
@@ -249,7 +249,7 @@ def _read_stats_file(p: Path, suffix: str) -> tuple[pd.DataFrame, list[str]]:
     values = frame.astype(object).where(frame.notna(), None)
     raw = pd.DataFrame([list(map(str, frame.columns)), *values.to_numpy().tolist()], dtype=object)
     raw.attrs["typed"] = True
-    note = f"Read as a {what} file"
+    note = f"Read as {'an' if what == 'SPSS' else 'a'} {what} file"
     if what != "SAS":
         note += "; value labels were applied (codes show as their labels)"
     return raw, [note + "."]
@@ -484,16 +484,22 @@ def _column_notes(reads: dict[str, _ColumnRead]) -> list[str]:
 
 
 def read_table(path: str | Path, sheet: str | None = None) -> pd.DataFrame:
-    """Read a CSV, TSV, or Excel table the way a clinician's export usually is.
+    """Read a table the way a clinician's export usually is.
 
+    - CSV/TSV/text (also gzip-compressed, UTF-8, UTF-16 or Windows-1252), Excel
+      ``.xlsx``, Stata, SPSS and SAS files. Archives and binary files are
+      refused with what to do.
     - The header row is found: title or group-label rows above it are skipped,
       and a units row directly under it (``years``, ``mm3``) becomes part of the
-      column names.
-    - The delimiter is sniffed (``;`` exports), and a column written with decimal
-      commas (``28,09``) is read as numbers.
-    - ``na``, ``-``, ``N/A``, ``?`` and similar cells are missing, not a category.
-    - Empty unnamed columns (a trailing ``;``) and empty rows are dropped;
-      unnamed columns with values are named ``column_<n>``.
+      column names. A file without a header gets ``column_<n>`` names.
+    - The delimiter is the one that splits most lines evenly (``;`` exports),
+      and a column written with decimal commas (``28,09``, ``1.175,0``) is read
+      as numbers, as is one with the same unit in every cell (``74 y``).
+    - ``na``, ``-``, ``N/A``, ``?`` and similar cells are missing, not a category;
+      'Not Available' / 'Unknown' in a number column is missing too.
+    - Empty unnamed columns (a trailing ``;``), empty rows and summary or
+      footnote rows after the data are dropped; unnamed columns with values are
+      named ``column_<n>``.
 
     What was done is listed in ``frame.attrs["read_notes"]``, so a result can
     tell the user how the table was read.
