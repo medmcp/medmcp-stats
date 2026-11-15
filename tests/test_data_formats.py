@@ -208,3 +208,84 @@ def test_mixed_decimal_separators_are_not_guessed(tmp_path: Path) -> None:
     frame = read_table(path)
     assert frame["x"].tolist() == ["28,09", "3.5"]
     assert "mixed" in _notes(frame)
+
+
+def test_headerless_numeric_file(tmp_path: Path) -> None:
+    """A UCI-style file without a header: columns column_1 ..., no row lost."""
+    path = tmp_path / "t.data"
+    path.write_text("63.0,1.0,145.0,0\n67.0,1.0,160.0,2\n67.0,0.0,120.0,1\n37.0,1.0,130.0,0\n")
+    frame = read_table(path)
+    assert list(frame.columns) == ["column_1", "column_2", "column_3", "column_4"]
+    assert len(frame) == 4
+    assert "No header row" in _notes(frame)
+
+
+def test_headerless_text_file(tmp_path: Path) -> None:
+    """A first row of category values (Ljubljana breast cancer) is data, not names."""
+    path = tmp_path / "t.data"
+    path.write_text(
+        "no-recurrence,30-39,premeno,no\nrecurrence,40-49,premeno,yes\n"
+        "no-recurrence,50-59,ge40,no\nrecurrence,30-39,ge40,no\n"
+    )
+    frame = read_table(path)
+    assert len(frame) == 4 and frame.columns[0] == "column_1"
+
+
+def test_a_header_with_text_is_kept(tmp_path: Path) -> None:
+    """An ordinary header is not mistaken for data."""
+    path = tmp_path / "t.csv"
+    path.write_text("id,group,score\n1,a,3\n2,b,4\n3,a,5\n")
+    assert list(read_table(path).columns) == ["id", "group", "score"]
+
+
+def test_summary_and_footnote_rows_are_left_out(tmp_path: Path) -> None:
+    """'Mean' / 'Source: ...' lines after the data are not patients."""
+    path = tmp_path / "t.csv"
+    path.write_text(
+        "id,age,sex\nP1,61,F\nP2,47,M\nP3,55,F\nMean,54.3,\nSource: registry export 2024,,\n"
+    )
+    frame = read_table(path)
+    assert len(frame) == 3
+    assert frame["age"].tolist() == [61, 47, 55]
+    assert "'Mean'" in _notes(frame)
+
+
+def test_last_patient_with_empty_cells_is_kept(tmp_path: Path) -> None:
+    """A last row with only an id is a patient, not a footnote."""
+    path = tmp_path / "t.csv"
+    path.write_text("id,age,sex\nP1,61,F\nP2,47,M\nP3,,\n")
+    assert len(read_table(path)) == 3
+
+
+def test_duplicated_rows_are_reported(tmp_path: Path) -> None:
+    """Exact copies of a row are kept but named."""
+    path = tmp_path / "t.csv"
+    path.write_text("id,age\nP1,61\nP2,47\nP1,61\n")
+    frame = read_table(path)
+    assert len(frame) == 3
+    assert "1 row(s) are exact copies" in _notes(frame)
+
+
+def test_other_sheets_are_named(tmp_path: Path) -> None:
+    """A workbook with one sheet per centre: the note says only the first was read."""
+    path = tmp_path / "t.xlsx"
+    with pd.ExcelWriter(path) as writer:
+        SMALL.to_excel(writer, sheet_name="HGJ", index=False)
+        SMALL.to_excel(writer, sheet_name="CHUS", index=False)
+    frame = read_table(path)
+    assert "only the first, 'HGJ'" in _notes(frame) and "CHUS" in _notes(frame)
+    assert len(read_table(path, "chus")) == 4  # sheet names match case-insensitively
+
+
+def test_cover_sheet_first_is_refused(tmp_path: Path) -> None:
+    """An info sheet before the data sheet: refused with the sheet names, not read."""
+    path = tmp_path / "t.xlsx"
+    with pd.ExcelWriter(path) as writer:
+        pd.DataFrame({"Study export": ["Data are on sheet 'Daten'."]}).to_excel(
+            writer, sheet_name="Info", index=False
+        )
+        SMALL.to_excel(writer, sheet_name="Daten", index=False)
+    with pytest.raises(ValueError, match="Daten"):
+        read_table(path)
+    with pytest.raises(ValueError, match="not found"):
+        read_table(path, "Data")

@@ -204,6 +204,33 @@ def _read_text(p: Path, suffix: str) -> tuple[pd.DataFrame, list[str]]:
     return raw, notes
 
 
+def _read_excel(p: Path, sheet: str | None) -> tuple[pd.DataFrame, list[str]]:
+    """One sheet as raw cells; other sheets are named, never silently ignored."""
+    with pd.ExcelFile(p) as book:
+        sheets = [str(s) for s in book.sheet_names]
+        if sheet is not None:
+            match = [s for s in sheets if s == sheet] or [
+                s for s in sheets if s.casefold() == sheet.strip().casefold()
+            ]
+            if not match:
+                raise ValueError(f"sheet {sheet!r} not found in {p.name}; its sheets: {sheets}")
+            return pd.read_excel(book, sheet_name=match[0], header=None, keep_default_na=False), []
+        raw = pd.read_excel(book, sheet_name=0, header=None, keep_default_na=False)
+    if len(sheets) == 1:
+        return raw, []
+    filled = raw.map(lambda v: not _is_missing(v)).to_numpy(dtype=bool)
+    if int(filled.any(axis=0).sum()) < 2 or int(filled.any(axis=1).sum()) < 2:
+        raise ValueError(
+            f"the first sheet of {p.name}, {sheets[0]!r}, holds no table (a note or a "
+            f"cover page); the workbook's sheets: {sheets}. Pass sheet='<name>' to read "
+            "the one with the data."
+        )
+    return raw, [
+        f"The workbook has {len(sheets)} sheets ({', '.join(sheets)}); only the first, "
+        f"{sheets[0]!r}, was read. Pass sheet='<name>' for another; sheets are not combined."
+    ]
+
+
 def _read_stats_file(p: Path, suffix: str) -> tuple[pd.DataFrame, list[str]]:
     """A Stata, SPSS or SAS file as raw cells, its column names in the first row."""
     if suffix == ".dta":
@@ -235,9 +262,7 @@ def _read_raw(p: Path, sheet: str | None) -> tuple[pd.DataFrame, list[str]]:
     if suffix == ".gz" and len(suffixes) > 1 and suffixes[-2] in TEXT_SUFFIXES:
         suffix = suffixes[-2]
     if suffix in (".xlsx", ".xlsm"):
-        return pd.read_excel(
-            p, sheet_name=sheet if sheet is not None else 0, header=None, keep_default_na=False
-        ), []
+        return _read_excel(p, sheet)
     if suffix in TEXT_SUFFIXES:
         return _read_text(p, suffix)
     if suffix in STATS_SUFFIXES:
@@ -248,8 +273,8 @@ def _read_raw(p: Path, sheet: str | None) -> tuple[pd.DataFrame, list[str]]:
     )
 
 
-def _find_header(raw: pd.DataFrame) -> int:
-    """Index of the header row.
+def _find_header(raw: pd.DataFrame) -> int | None:
+    """Index of the header row, None when no row looks like one.
 
     The first row, among the first few, that labels most of the columns with
     text. Rows above it are titles or group labels.
@@ -262,7 +287,70 @@ def _find_header(raw: pd.DataFrame) -> int:
         cells = [v for v, ok in zip(raw.iloc[i], f, strict=True) if ok]
         if sum(f) >= 0.6 * widest and cells and not any(_is_number(v) for v in cells):
             return i
-    return 0
+    return None
+
+
+def _first_row_is_data(raw: pd.DataFrame, header: int | None) -> bool:
+    """Whether the table has no header row at all (UCI .data files).
+
+    With no text-only row, the first row is data when its cells are numbers
+    where the rows below hold numbers. With a text-only first row, it is data
+    when most of its cells occur again further down their column ('no',
+    'premeno'): a column name does not repeat as a value.
+    """
+    if len(raw) < 3:
+        return False
+    first = raw.iloc[0]
+    below = raw.iloc[1:51]
+    if header is None:
+        cols = [j for j, v in enumerate(first) if not _is_missing(v)]
+        if not any(_is_number(first.iloc[j]) for j in cols):
+            return False
+        same = 0
+        for j in cols:
+            rest = [x for x in below.iloc[:, j] if not _is_missing(x)]
+            numeric_below = bool(rest) and sum(map(_is_number, rest)) > len(rest) / 2
+            same += _is_number(first.iloc[j]) == numeric_below
+        return same >= 0.8 * len(cols)
+    if header != 0:
+        return False
+    cells = [(j, str(v).strip()) for j, v in enumerate(first) if not _is_missing(v)]
+    repeated = sum(
+        1 for j, v in cells if v in {str(x).strip() for x in raw.iloc[1:, j] if not _is_missing(x)}
+    )
+    return repeated >= 2 and repeated >= 0.5 * len(cells)
+
+
+# Labels in the first column of rows below the data: summaries and footnotes.
+_FOOTER = re.compile(
+    r"^\s*(mean|means|average|median|sd|s\.d\.|std|standard deviation|total|totals|sum|"
+    r"summe|gesamt|mittelwert|source|sources|note|notes|quelle|anmerkung|legend|footnote)\b"
+    r"|^\s*\*",
+    re.IGNORECASE,
+)
+
+
+def _footer_rows(body: pd.DataFrame) -> list[str]:
+    """Labels of trailing summary/footnote rows ('Mean', 'Source: ...'), last first."""
+    labels: list[str] = []
+    n = len(body)
+    while n > 1:
+        row = body.iloc[n - 1]
+        filled = [(j, v) for j, v in enumerate(row) if not _is_missing(v)]
+        if not filled:
+            n -= 1
+            continue
+        j, first = filled[0]
+        if j != 0 or not isinstance(first, str) or _is_number(first):
+            break
+        text = first.strip()
+        above = {str(x).strip() for x in body.iloc[: n - 1, 0] if not _is_missing(x)}
+        sentence = len(filled) == 1 and body.shape[1] >= 3 and (" " in text or ":" in text)
+        if text in above or not (_FOOTER.match(text) or sentence):
+            break
+        labels.append(text)
+        n -= 1
+    return labels
 
 
 @dataclass
@@ -434,18 +522,38 @@ def read_table(path: str | Path, sheet: str | None = None) -> pd.DataFrame:
         raise ValueError(f"table has no rows: {p}")
 
     typed = bool(raw.attrs.get("typed"))
-    h = 0 if typed else _find_header(raw)
-    if h > 0:
+    found = 0 if typed else _find_header(raw)
+    headerless = not typed and _first_row_is_data(raw, found)
+    h = found or 0
+    if headerless:
+        notes.append(
+            f"No header row: the first row holds data like the rows below it, so the "
+            f"columns are named column_1 ... column_{raw.shape[1]} in file order. The "
+            "dataset's documentation (a README or .names file) says what each one is."
+        )
+    elif h > 0:
         labels = [str(v).strip() for i in range(h) for v in raw.iloc[i] if not _is_missing(v)]
         notes.append(
             f"The header is row {h + 1}; row(s) above it were skipped as titles or group "
             f"labels: {'; '.join(labels)[:200]}."
         )
-    names = ["" if _is_missing(v) else str(v).strip() for v in raw.iloc[h]]
-    body = raw.iloc[h + 1 :].reset_index(drop=True)
+    if headerless:
+        names = [""] * raw.shape[1]
+        body = raw.reset_index(drop=True)
+    else:
+        names = ["" if _is_missing(v) else str(v).strip() for v in raw.iloc[h]]
+        body = raw.iloc[h + 1 :].reset_index(drop=True)
+    footer = [] if typed else _footer_rows(body)
+    if footer:
+        body = body.iloc[: len(body) - len(footer)]
+        quoted = ", ".join(repr(t[:40]) for t in reversed(footer))
+        notes.append(
+            f"{len(footer)} row(s) after the data look like summaries or footnotes and "
+            f"were left out: {quoted}."
+        )
 
     # A units row: text under a header whose column is numeric below it.
-    if len(body) > 1 and not typed:
+    if len(body) > 1 and not typed and not headerless:
         first = body.iloc[0]
         rest = body.iloc[1:]
         units = {}
@@ -490,7 +598,14 @@ def read_table(path: str | Path, sheet: str | None = None) -> pd.DataFrame:
         notes.append(f"{dropped_empty} empty column(s) without a name were dropped.")
     if empty_named:
         notes.append(f"Column(s) with no values at all: {', '.join(empty_named)}.")
-    if unnamed:
+    duplicates = int(frame.duplicated().sum())
+    if duplicates:
+        notes.append(
+            f"{duplicates} row(s) are exact copies of an earlier row (every cell equal). "
+            "They were kept; ask whether they are copy-paste duplicates before counting "
+            "patients."
+        )
+    if unnamed and not headerless:
         notes.append(
             f"Column(s) with values but no name: {', '.join(unnamed)}. The header may be "
             "shifted against the values; check the column order."
