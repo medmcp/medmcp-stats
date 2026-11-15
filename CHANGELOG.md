@@ -144,6 +144,32 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Tables from 40 open clinical datasets and 23 damaged variants (tables-batch1)
+  exposed reading and analysis errors; each has a regression test:
+  - Windows-1252 and UTF-16 exports, `.csv.gz`, UCI `.data` files, Stata
+    `.dta`, SPSS `.sav` (value labels applied) and SAS `.xpt` / `.sas7bdat`
+    are read; archives, legacy `.xls` and binary files are refused with what to
+    do instead of a decoding error.
+  - The delimiter is found past title lines; a `;` file named `.tsv` is read
+    as such; a truncated file, duplicated rows and the other sheets of a
+    workbook are named in `table_notes`; a cover sheet before the data is
+    refused with the sheet names.
+  - Files without a header no longer lose their first patient to the column
+    names; summary and footnote rows after the data ('Mean', 'Source: ...') are
+    left out instead of counted as patients.
+  - Number columns with 'Not Available' / 'Unknown' cells, the same unit in
+    every cell (`74 y`), or thousands separators (`1.175,0`) are numeric;
+    `-` next to `+` (HPV status) is a result, not a missing cell; zero-padded
+    codes keep their zeros; mixed decimal separators are not guessed.
+  - `<5` / `>90` next to numbers: `compare_groups` and `regress` refuse
+    instead of dropping those patients, `describe_table` lists them instead of
+    a mean.
+  - `survival_analysis` counted no events when the event column was stored as
+    floats (`2.0` vs `event_values=["2"]`) and named groups `1.0`.
+  - Numeric identifiers (`Pat-Nr`, `patient_nbr`, R's `rownames`) are not
+    summarised as measurements; Table 1 leaves out columns without values
+    instead of failing in scipy.
+
 - `make_figure` Bland-Altman: the bias and 95% limits of agreement now come from
   `pingouin.plot_blandaltman` (the same helper as `agreement`) and the SD of the
   differences from `scipy.stats.tstd`, instead of being computed by hand as

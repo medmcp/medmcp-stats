@@ -65,6 +65,9 @@ installs the following libraries and fonts, each under its own license:
   - pandas, matplotlib, seaborn, openpyxl — tables, value counts (frequencies),
     figures, Excel reading.
     BSD-3-Clause / matplotlib license / BSD-3-Clause / MIT.
+
+  - pyreadstat — reading SPSS (.sav) and SAS (.xpt, .sas7bdat) files.
+    Apache-2.0. https://github.com/Roche/pyreadstat
     Cite (seaborn): Waskom M.L., "seaborn: statistical data visualization",
     Journal of Open Source Software 6(60):3021 (2021).
 
