@@ -38,6 +38,11 @@ call the tool (`adjust_pvalues(p_values=[...], labels=[...])`,
 `power_analysis(...)`) and report its result. A table worked out by hand in the
 reply is not acceptable, however simple the arithmetic.
 
+**Look for the tool before anything else.** The MedMCP core no longer says which
+tool fits which question; this skill does. If a question is not listed here, look
+for a tool (`search_tool_functions`). If no tool covers it, say so instead of
+calculating or writing a script.
+
 **Plans name a tool for every count and test.** Counting categories ("the five
 most common tumour types", "patients per site") is `frequencies`; a test is
 `compare_groups`, `contingency_test` and the rest. A plan never contains a bash or
@@ -50,7 +55,9 @@ into a dataset folder (next to the table, inside `imagesTr/`, a BIDS tree): thos
 stay as they were downloaded.
 
 1. **Find the table and its columns.** Call `describe_table` on a table you have not
-   seen yet. Use the exact column names it reports in every later call; never guess
+   seen yet, straight on the file: do not `cat` it or parse it with Python first. It
+   reads `;`-separated exports, decimal commas, title or group-label rows above the
+   header and `na`/`-` cells, and says how it read the table (`table_notes`). Use the exact column names it reports in every later call; never guess
    them. Note columns with few distinct values (ordinal scores such as EDSS),
    skewed columns, and columns with missing values. `describe_table` is also the
    data-quality / missingness report.
@@ -81,10 +88,14 @@ stay as they were downloaded.
      `logistic` for a yes/no outcome, `ordinal` for EDSS/mRS-type scores,
      `mixedlm` with `subject` for repeated measures. The model is the user's
      choice; propose, do not decide.
-   - Time to an event (death, progression) with censoring → `survival_analysis`:
-     Kaplan-Meier and log-rank by `groups`; hazard ratios ("adjusted for age")
-     with `covariates`, or `cox=True` for the group alone. Never use `regress` on
-     a survival time when some patients are censored.
+   - Time to an event (death, progression) with censoring, including median
+     survival → `survival_analysis`, straight on the table: Kaplan-Meier and
+     log-rank by `groups`; hazard ratios ("adjusted for age") with `covariates`,
+     or `cox=True` for the group alone. Give the values of the event column that
+     mean the event happened (`event_values`, e.g. `["Deceased"]`) and, if
+     censored rows keep their follow-up time in another column, `censor_duration`.
+     It draws the Kaplan-Meier curve; never substitute another plot for it. Never
+     use `regress` on a survival time when some patients are censored.
    - Missing values → `impute` only when the user agrees; then pass its
      `imputed_path` as `table_path` and say the analysis used imputed values.
 4. **Plot.** Call `make_figure`. Match the figure to the test: group comparison →
@@ -101,8 +112,9 @@ stay as they were downloaded.
 
 ## Paper-level questions
 
-- "Which of these associations survive multiple testing?" → `adjust_pvalues` on the
-  results table's p-value column. All p-values given are one family: leave out the
+- "Which of these associations survive multiple testing?" / Benjamini-Hochberg,
+  Holm, Bonferroni → `adjust_pvalues` on the results table's p-value column, or
+  `adjust_pvalues(p_values=[...])` for p-values typed in the chat. All p-values given are one family: leave out the
   intercept and a pre-specified primary outcome with `where`. Never re-correct
   post-hoc p-values from `compare_groups`.
 - "Forest plot of the model" → `forest_plot` on a results table (estimates + CIs). It

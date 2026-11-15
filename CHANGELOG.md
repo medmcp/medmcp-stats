@@ -9,6 +9,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- The skill carries the stats routing the MedMCP core prompt dropped
+  (medmcp#179): `describe_table` straight on the file (no `cat` or Python
+  first; `;` exports, decimal commas, title rows, `table_notes`),
+  `survival_analysis` with `event_values` / `censor_duration` and its own
+  Kaplan-Meier curve, `adjust_pvalues` for typed p-values, and look for a tool
+  (`search_tool_functions`) or say none covers it.
+
 - `compare_groups` returns the mean difference (first group minus second, with
   its direction) that the t-test CI belongs to, and puts it in the results
   sentence. Its display rules and the skill ask for the size of a two-group
