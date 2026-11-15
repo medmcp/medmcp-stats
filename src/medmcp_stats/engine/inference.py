@@ -23,7 +23,13 @@ from scipy import stats
 from statsmodels.stats.contingency_tables import Table2x2
 from statsmodels.stats.multitest import multipletests
 
-from medmcp_stats.engine.data import as_category, check_order, natural_order, numeric
+from medmcp_stats.engine.data import (
+    as_category,
+    check_order,
+    looks_like_id,
+    natural_order,
+    numeric,
+)
 
 CompareMethod = Literal[
     "auto",
@@ -933,7 +939,10 @@ def describe_table(frame: pd.DataFrame, max_levels: int = 12) -> pd.DataFrame:
     Numeric columns get mean, SD, median, IQR, range and the sample skewness
     (scipy ``skew`` with ``bias=False``, from 8 values on). Categorical columns with
     at most *max_levels* levels list their counts; columns with more distinct text
-    values are reported as identifier-like, without listing values.
+    values are reported as identifier-like, without listing values. Numeric id
+    columns (``Pat-Nr``, ``rownames``) are named as identifiers, and a numeric
+    column with text next to its numbers (``<5``) lists that text instead of a
+    mean that would leave it out.
     """
     rows: list[dict[str, object]] = []
     for col in frame.columns:
@@ -948,7 +957,16 @@ def describe_table(frame: pd.DataFrame, max_levels: int = 12) -> pd.DataFrame:
             "missing_pct": 100 * n_missing / len(series) if len(series) else 0.0,
             "unique": int(series.nunique(dropna=True)),
         }
-        if is_numeric:
+        text_values = cast("pd.Series", series[values.isna() & series.notna()])
+        if is_numeric and looks_like_id(frame, str(col)):
+            row.update({"type": "identifier (numeric codes)", "levels": ""})
+        elif is_numeric and len(text_values):
+            # '<5' or '>90' next to numbers: a mean of the rest would be wrong.
+            shown = "; ".join(
+                f"{k}: {int(n)}" for k, n in text_values.value_counts().head(5).items()
+            )
+            row.update({"type": "numbers with text values", "levels": shown})
+        elif is_numeric:
             v = values.dropna()
             row.update(
                 {

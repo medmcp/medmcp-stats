@@ -17,6 +17,9 @@ import pyreadstat
 import pytest
 
 from medmcp_stats.engine.data import read_table
+from medmcp_stats.tools.analysis import compare_groups, describe_table
+from medmcp_stats.tools.regression import regress
+from medmcp_stats.tools.table_one import table_one
 
 SMALL = pd.DataFrame(
     {
@@ -289,3 +292,45 @@ def test_cover_sheet_first_is_refused(tmp_path: Path) -> None:
         read_table(path)
     with pytest.raises(ValueError, match="not found"):
         read_table(path, "Data")
+
+
+def test_limits_next_to_numbers_are_refused(tmp_path: Path, out: Path) -> None:
+    """'<60' in a number column: refused by the tests, listed by describe_table.
+
+    Before, the cells were dropped silently (a t-test on the rest) and the mean
+    left them out.
+    """
+    path = tmp_path / "t.csv"
+    rows = [(1 + i % 2, "<60" if i == 3 else 70 + i, 50 + i) for i in range(12)]
+    path.write_text("sex,karno,age\n" + "".join(f"{s},{k},{a}\n" for s, k, a in rows))
+    with pytest.raises(ValueError, match="limits"):
+        compare_groups(path, out, y="karno", x="sex")
+    with pytest.raises(ValueError, match="not in <60"):
+        regress(path, out, outcome="karno", predictors=["age"])
+    row = next(c for c in describe_table(path, out)["columns"] if c["column"] == "karno")
+    assert row["type"] == "numbers with text values" and "<60: 1" in str(row["levels"])
+    assert "mean" not in row
+
+
+def test_numeric_identifiers_are_not_summarised(tmp_path: Path, out: Path) -> None:
+    """Pat-Nr 1001.., an R rownames index and repeated subject ids are identifiers."""
+    path = tmp_path / "t.csv"
+    path.write_text(
+        "rownames,Pat-Nr,subject_id,age\n1,1001,7,60\n2,1002,7,71\n3,1003,9,55\n4,1004,9,48\n"
+    )
+    by_name = {c["column"]: c for c in describe_table(path, out)["columns"]}
+    for name in ("rownames", "Pat-Nr", "subject_id"):
+        assert by_name[name]["type"] == "identifier (numeric codes)", name
+    assert str(by_name["age"]["type"]).startswith("numeric")
+    assert table_one(path, out)["columns"] == ["age"]
+
+
+def test_table_one_leaves_out_empty_columns(tmp_path: Path, out: Path) -> None:
+    """An all-missing column broke Table 1 with scipy's 'observed has size 0'."""
+    path = tmp_path / "t.csv"
+    path.write_text("arm,age,biomarker\nA,60,\nB,71,\nA,55,\nB,48,\nA,66,\n")
+    result = table_one(path, out, groupby="arm")
+    assert "biomarker" not in result["columns"]
+    assert "no values at all" in " ".join(result["notes"])
+    with pytest.raises(ValueError, match="no values at all"):
+        table_one(path, out, groupby="arm", columns=["age", "biomarker"])
