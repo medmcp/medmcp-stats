@@ -35,18 +35,19 @@ mcp = FastMCP("medmcp-stats")
 
 # Every tool declares all four standard MCP hints explicitly; a client that knows
 # no stack or tool names (the MedMCP core in plan-first mode) treats the tool by
-# them. They are deliberately conservative:
+# them:
 #
 # - readOnlyHint: True only for check_assumptions and correlate, which take no
 #   output_dir and write no file at all. Every other tool writes a CSV, Markdown,
 #   figure or figure recipe (power_analysis only when given output_dir, so it is
 #   not read-only either).
-# - destructiveHint: True for every tool that writes. Each writes fixed names
-#   (a default stem such as ``table1``, ``regression_<outcome>``, or the caller's
-#   ``filename``) into output_dir and overwrites a file already there, including
-#   an earlier result made with other arguments. restyle_figure too: it always
-#   writes ``<stem>_v2`` from ``<stem>``, so restyling the same figure again
-#   replaces the earlier v2.
+# - destructiveHint: False for every tool. None deletes anything; each writes
+#   its own results (a default stem such as ``table1``, ``regression_<outcome>``,
+#   or the caller's ``filename``) into output_dir, and re-creating those is not
+#   destructive: the core asks before a call whose output path already exists.
+#   A default name never equals the table read; only a caller who names the
+#   table's own folder and stem as output could hit it, and that path exists.
+#   restyle_figure writes ``<stem>_v2`` beside the figure it restyles.
 # - idempotentHint: True for every tool. The same call on the same table writes
 #   the same files again (bootstraps are seeded; the imputers are deterministic).
 # - openWorldHint: False everywhere. The stack reads and writes local files only.
@@ -57,7 +58,7 @@ _LOOKUP = ToolAnnotations(
     readOnlyHint=True, destructiveHint=False, idempotentHint=True, openWorldHint=False
 )
 _WRITES_RESULTS = ToolAnnotations(
-    readOnlyHint=False, destructiveHint=True, idempotentHint=True, openWorldHint=False
+    readOnlyHint=False, destructiveHint=False, idempotentHint=True, openWorldHint=False
 )
 
 mcp.add_tool(describe_table, annotations=_WRITES_RESULTS)  # <stem>.csv
