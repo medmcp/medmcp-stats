@@ -7,7 +7,11 @@ analysed directly.
 
 from __future__ import annotations
 
+import csv
+import gzip
+import io
 import re
+from collections import Counter
 from collections.abc import Sequence
 from pathlib import Path
 from typing import cast
@@ -15,7 +19,20 @@ from typing import cast
 import numpy as np
 import pandas as pd
 
-SUPPORTED_SUFFIXES = (".csv", ".tsv", ".txt", ".xlsx", ".xlsm")
+# Delimited text; .data and .dat are what UCI-style repositories call their CSVs.
+TEXT_SUFFIXES = (".csv", ".tsv", ".txt", ".tab", ".data", ".dat")
+# Statistics-package files, read with pandas and pyreadstat; value labels applied.
+STATS_SUFFIXES = (".dta", ".sav", ".zsav", ".xpt", ".sas7bdat")
+SUPPORTED_SUFFIXES = (*TEXT_SUFFIXES, ".xlsx", ".xlsm", *STATS_SUFFIXES, ".csv.gz", ".tsv.gz")
+_UNSUPPORTED_HINTS = {
+    ".xls": " (Excel 97-2003); open it in Excel or LibreOffice and save it as .xlsx",
+    ".ods": " (OpenDocument); save it as .xlsx or .csv",
+    ".zip": " (an archive); extract it and pass the table inside",
+    ".rar": " (an archive); extract it and pass the table inside",
+    ".7z": " (an archive); extract it and pass the table inside",
+    ".gz": " (compressed); only compressed .csv/.tsv (name.csv.gz) are read",
+    ".arff": " (Weka ARFF); convert it to .csv first",
+}
 
 # Row filters are parsed, never evaluated: `pandas.query` runs expressions, and a
 # filter string reaches here from the model.
@@ -70,28 +87,149 @@ def _is_number(value: object) -> bool:
     )
 
 
-def _read_raw(p: Path, sheet: str | None) -> pd.DataFrame:
-    """Every cell as read, no header, nothing converted yet."""
+# Leading bytes of files that are not text tables.
+_MAGIC = {
+    b"PK\x03\x04": "a zip archive",
+    b"\xd0\xcf\x11\xe0": "a legacy Office file (Excel 97-2003 .xls or similar)",
+    b"%PDF": "a PDF document",
+    b"Rar!": "a RAR archive",
+    b"7z\xbc\xaf": "a 7-Zip archive",
+    b"\x89PNG": "a PNG image",
+}
+_DELIMITERS = (",", ";", "\t", "|")
+_DELIMITER_NAMES = {",": "','", ";": "';'", "\t": "tab", "|": "'|'"}
+_SNIFF_LINES = 200
+
+
+def _decode(data: bytes, name: str) -> tuple[str, list[str]]:
+    """Bytes of a text table as text; UTF-16 and Windows-1252 exports are recognised."""
+    head = data[:4096]
+    for magic, what in _MAGIC.items():
+        if head.startswith(magic):
+            raise ValueError(
+                f"{name} is {what}, not a text table. Extract or convert it first (save "
+                "as .csv or .xlsx), then pass that file."
+            )
+    if head.startswith((b"\xff\xfe", b"\xfe\xff")):
+        return data.decode("utf-16"), ["The file is UTF-16 text (an Excel 'Unicode text' export)."]
+    if b"\x00" in head:
+        raise ValueError(f"{name} holds binary data, not a text table; export it as .csv or .xlsx")
+    try:
+        return data.decode("utf-8-sig"), []
+    except UnicodeDecodeError:
+        pass
+    try:
+        text = data.decode("cp1252")
+    except UnicodeDecodeError:
+        text = data.decode("latin-1")
+    return text, [
+        "The file is not UTF-8; it was read as Windows-1252 (Western European), the "
+        "usual encoding of Excel CSV exports. Check that accented letters look right."
+    ]
+
+
+def _pick_delimiter(text: str, preferred: str | None) -> str:
+    """The delimiter that splits most lines into the same number of fields.
+
+    Title lines above the header (one field) do not decide it, unlike a sniffer
+    that looks at the first lines only.
+    """
+    sample = [ln for ln in text.splitlines()[:_SNIFF_LINES] if ln.strip()]
+    best, best_score = preferred or ",", (0, 0)
+    for delim in _DELIMITERS:
+        widths = [len(r) for r in csv.reader(io.StringIO("\n".join(sample)), delimiter=delim)]
+        counts = Counter(w for w in widths if w > 1)
+        if not counts:
+            continue
+        width, lines = counts.most_common(1)[0]
+        score = (lines + (1 if delim == preferred else 0), width)
+        if score > best_score:
+            best, best_score = delim, score
+    return best
+
+
+def _read_text(p: Path, suffix: str) -> tuple[pd.DataFrame, list[str]]:
+    data = p.read_bytes()
+    notes: list[str] = []
+    if data[:2] == b"\x1f\x8b":
+        data = gzip.decompress(data)
+        notes.append("The file is gzip-compressed; it was decompressed for reading.")
+    text, enc_notes = _decode(data, p.name)
+    notes += enc_notes
+    delim = _pick_delimiter(text, "\t" if suffix == ".tsv" else None)
+    if suffix == ".tsv" and delim != "\t":
+        notes.append(
+            f"The file is named .tsv but its columns are separated by "
+            f"{_DELIMITER_NAMES[delim]}; it was read that way."
+        )
+    widths = [len(r) for r in csv.reader(io.StringIO(text), delimiter=delim)]
+    while widths and widths[-1] == 0:
+        widths.pop()
+    if not widths:
+        return pd.DataFrame(), notes
+    common = Counter(w for w in widths if w > 1)
+    usual = common.most_common(1)[0][0] if common else 1
+    if not text.endswith(("\n", "\r")) and 1 < widths[-1] < usual:
+        notes.append(
+            f"The last row has {widths[-1]} of {usual} fields and the file does not end "
+            "with a line break: the file looks truncated (an interrupted download or "
+            "copy). The incomplete last row was kept; check against the source."
+        )
+    # pandas' C parser for speed; naming every column lets rows of any width in.
+    raw = pd.read_csv(
+        io.StringIO(text),
+        sep=delim,
+        header=None,
+        names=list(range(max(widths))),
+        dtype=str,
+        keep_default_na=False,
+        skip_blank_lines=False,
+        quoting=csv.QUOTE_MINIMAL,
+    )
+    return raw, notes
+
+
+def _read_stats_file(p: Path, suffix: str) -> tuple[pd.DataFrame, list[str]]:
+    """A Stata, SPSS or SAS file as raw cells, its column names in the first row."""
+    if suffix == ".dta":
+        frame = cast("pd.DataFrame", pd.read_stata(p, convert_categoricals=True))
+        what = "Stata"
+    elif suffix in (".sav", ".zsav"):
+        frame = pd.read_spss(p, convert_categoricals=True)
+        what = "SPSS"
+    else:
+        # pyreadstat reads SAS transport versions 5 and 8 (pandas only 5).
+        import pyreadstat
+
+        reader = pyreadstat.read_xport if suffix == ".xpt" else pyreadstat.read_sas7bdat
+        frame = cast("pd.DataFrame", reader(str(p))[0])
+        what = "SAS"
+    values = frame.astype(object).where(frame.notna(), None)
+    raw = pd.DataFrame([list(map(str, frame.columns)), *values.to_numpy().tolist()], dtype=object)
+    raw.attrs["typed"] = True
+    note = f"Read as a {what} file"
+    if what != "SAS":
+        note += "; value labels were applied (codes show as their labels)"
+    return raw, [note + "."]
+
+
+def _read_raw(p: Path, sheet: str | None) -> tuple[pd.DataFrame, list[str]]:
+    """Every cell as read, no header, nothing converted yet, and notes on the reading."""
+    suffixes = [s.lower() for s in p.suffixes]
     suffix = p.suffix.lower()
+    if suffix == ".gz" and len(suffixes) > 1 and suffixes[-2] in TEXT_SUFFIXES:
+        suffix = suffixes[-2]
     if suffix in (".xlsx", ".xlsm"):
         return pd.read_excel(
             p, sheet_name=sheet if sheet is not None else 0, header=None, keep_default_na=False
-        )
-    if suffix == ".tsv":
-        return pd.read_csv(p, sep="\t", header=None, dtype=str, keep_default_na=False)
-    if suffix in (".csv", ".txt"):
-        # sep=None sniffs the delimiter: European exports often use ";".
-        return pd.read_csv(
-            p,
-            sep=None,
-            engine="python",
-            header=None,
-            dtype=str,
-            keep_default_na=False,
-            encoding="utf-8-sig",
-        )
+        ), []
+    if suffix in TEXT_SUFFIXES:
+        return _read_text(p, suffix)
+    if suffix in STATS_SUFFIXES:
+        return _read_stats_file(p, suffix)
+    hint = _UNSUPPORTED_HINTS.get(suffix, "")
     raise ValueError(
-        f"unsupported table format {suffix!r}; use one of {', '.join(SUPPORTED_SUFFIXES)}"
+        f"unsupported table format {suffix!r}{hint}; use one of {', '.join(SUPPORTED_SUFFIXES)}"
     )
 
 
@@ -172,12 +310,12 @@ def read_table(path: str | Path, sheet: str | None = None) -> pd.DataFrame:
         )
     if not p.is_file():
         raise FileNotFoundError(f"table not found: {p}")
-    raw = _read_raw(p, sheet)
+    raw, notes = _read_raw(p, sheet)
     if raw.empty:
         raise ValueError(f"table has no rows: {p}")
-    notes: list[str] = []
 
-    h = _find_header(raw)
+    typed = bool(raw.attrs.get("typed"))
+    h = 0 if typed else _find_header(raw)
     if h > 0:
         labels = [str(v).strip() for i in range(h) for v in raw.iloc[i] if not _is_missing(v)]
         notes.append(
@@ -188,19 +326,15 @@ def read_table(path: str | Path, sheet: str | None = None) -> pd.DataFrame:
     body = raw.iloc[h + 1 :].reset_index(drop=True)
 
     # A units row: text under a header whose column is numeric below it.
-    if len(body) > 1:
+    if len(body) > 1 and not typed:
         first = body.iloc[0]
         rest = body.iloc[1:]
         units = {}
         for j, v in enumerate(first):
+            if not isinstance(v, str) or _is_missing(v) or _is_number(v):
+                continue
             col_rest = [x for x in rest.iloc[:, j] if not _is_missing(x)]
-            if (
-                isinstance(v, str)
-                and not _is_missing(v)
-                and not _is_number(v)
-                and col_rest
-                and all(_is_number(x) for x in col_rest)
-            ):
+            if col_rest and all(_is_number(x) for x in col_rest):
                 units[j] = v.strip()
         texty = [v for v in first if not _is_missing(v)]
         if units and len(units) >= 0.5 * max(1, len(texty)):

@@ -44,6 +44,7 @@ dependencies = [
     "scikit-learn>=1.5",      # ROC/AUC, calibration, Brier, imputation (BSD-3)
     "dcurves>=1.1",           # decision curve analysis (Apache-2.0)
     "tableone>=0.9",          # Table 1 (MIT)
+    "pyreadstat>=1.2",       # read SPSS .sav files (Apache-2.0)
 ]
 
 [project.scripts]
