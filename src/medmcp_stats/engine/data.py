@@ -13,6 +13,7 @@ import io
 import re
 from collections import Counter
 from collections.abc import Sequence
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import cast
 
@@ -62,10 +63,23 @@ MISSING_TOKENS = frozenset(
         ".",
         "?",
         "missing",
+        # Excel error values that reach a CSV as text.
+        "#div/0!",
+        "#value!",
+        "#ref!",
+        "#num!",
+        "#name?",
+        "#null!",
     }
 )
 _NUM_DOT = re.compile(r"^[+-]?(\d+(\.\d*)?|\.\d+)([eE][+-]?\d+)?$")
 _NUM_COMMA = re.compile(r"^[+-]?\d+,\d+$")
+# European thousands separators: 1.175,5 (with a decimal comma) or 1.175 (without).
+_NUM_THOUSANDS_COMMA = re.compile(r"^[+-]?\d{1,3}(\.\d{3})+,\d+$")
+_NUM_THOUSANDS = re.compile(r"^[+-]?\d{1,3}(\.\d{3})+$")
+# A number followed by one unit: "74 y", "12 kg", "5.2 mmol/L". Not "<5" or ">90".
+_NUM_UNIT = re.compile(r"^([+-]?\d+(?:[.,]\d+)?)\s*([^\d\s<>=\u2264\u2265.,;:+-][^\d\s]*)$")
+_ZERO_PADDED = re.compile(r"^0\d+$")
 _HEADER_SCAN_ROWS = 10
 
 
@@ -82,9 +96,10 @@ def _is_missing(value: object) -> bool:
 def _is_number(value: object) -> bool:
     if isinstance(value, (int, float, np.integer, np.floating)) and not isinstance(value, bool):
         return True
-    return isinstance(value, str) and bool(
-        _NUM_DOT.match(value.strip()) or _NUM_COMMA.match(value.strip())
-    )
+    if not isinstance(value, str):
+        return False
+    text = value.strip()
+    return bool(_NUM_DOT.match(text) or _NUM_COMMA.match(text) or _NUM_THOUSANDS_COMMA.match(text))
 
 
 # Leading bytes of files that are not text tables.
@@ -250,30 +265,134 @@ def _find_header(raw: pd.DataFrame) -> int:
     return 0
 
 
-def _convert(series: pd.Series) -> tuple[pd.Series, bool]:
-    """Missing tokens to NaN; an all-number column becomes numeric.
+@dataclass
+class _ColumnRead:
+    """What :func:`_convert` did to one column, for the read notes."""
 
-    Returns the column and whether it used decimal commas.
+    comma: bool = False
+    unknown: dict[str, int] = field(default_factory=lambda: {})
+    unit: str | None = None
+    signs: bool = False
+    padded: bool = False
+    mixed_separators: bool = False
+
+
+def _numbers(present: list[object], info: _ColumnRead) -> list[object] | None:
+    """*present* as numbers, or None when they are not all numbers."""
+    if not all(_is_number(v) for v in present):
+        return None
+    texts = [v for v in present if isinstance(v, str)]
+    digits = [v for v in texts if v.isdigit()]
+    if (
+        len(digits) == len(present)
+        and len({len(v) for v in digits}) == 1
+        and len(digits[0]) >= 3
+        and any(_ZERO_PADDED.match(v) for v in digits)
+    ):
+        # Fixed-width integers with leading zeros (0012345) are codes, not amounts:
+        # as numbers they would lose the zeros.
+        info.padded = True
+        return None
+    has_comma = [v for v in texts if "," in v]
+    if not has_comma:
+        return present
+    dotted = [v for v in texts if "." in v]
+    if all(_NUM_THOUSANDS_COMMA.match(v) or _NUM_THOUSANDS.match(v) for v in dotted):
+        info.comma = True
+        return [v.replace(".", "").replace(",", ".") if isinstance(v, str) else v for v in present]
+    # 28,09 next to 3.5: which one is the decimal separator is a guess; keep the text.
+    info.mixed_separators = True
+    return None
+
+
+def _is_unknown(value: object) -> bool:
+    return isinstance(value, str) and bool(_UNKNOWN_LABEL.match(value))
+
+
+def _convert(series: pd.Series) -> tuple[pd.Series, _ColumnRead]:
+    """Missing tokens to NaN; a column of numbers becomes numeric.
+
+    A number column is also recognised when some cells say "Unknown" / "Not
+    Available" (those become missing) or every cell carries the same unit
+    ("74 y"). Returns the column and what was done to it.
     """
-    values = [
-        np.nan if _is_missing(v) else (v.strip() if isinstance(v, str) else v) for v in series
+    info = _ColumnRead()
+    cells = [v.strip() if isinstance(v, str) else v for v in series]
+    # Next to '+', '-' is a result (HPV negative), not an empty cell.
+    signs = any(v == "+" for v in cells)
+    values: list[object] = [
+        np.nan if _is_missing(v) and not (signs and v in ("-", "\u2013")) else v for v in cells
     ]
-    present = [v for v in values if not (isinstance(v, float) and np.isnan(v))]
-    if present and all(_is_number(v) for v in present):
-        texts = [v for v in present if isinstance(v, str)]
-        comma = any(_NUM_COMMA.match(v) for v in texts) and not any("." in v for v in texts)
-        out = cast(
-            "pd.Series",
-            pd.to_numeric(
-                pd.Series(
-                    [v.replace(",", ".") if comma and isinstance(v, str) else v for v in values],
-                    index=series.index,
-                ),
-                errors="coerce",
-            ),
+    info.signs = signs and any(v in ("-", "\u2013") for v in values)
+    present_idx = [i for i, v in enumerate(values) if not (isinstance(v, float) and np.isnan(v))]
+    present = [values[i] for i in present_idx]
+
+    def numeric_out(numbers: list[object], at: list[int]) -> pd.Series:
+        full: list[object] = [np.nan] * len(values)
+        for i, v in zip(at, numbers, strict=True):
+            full[i] = v
+        return cast("pd.Series", pd.to_numeric(pd.Series(full, index=series.index)))
+
+    if not present:
+        return pd.Series(values, index=series.index, dtype=object), info
+    numbers = _numbers(present, info)
+    if numbers is not None:
+        return numeric_out(numbers, present_idx), info
+    if info.padded or info.mixed_separators:
+        return pd.Series(values, index=series.index, dtype=object), info
+    known = [(i, v) for i, v in zip(present_idx, present, strict=True) if not _is_unknown(v)]
+    if 0 < len(known) < len(present):
+        numbers = _numbers([v for _, v in known], info)
+        if numbers is not None:
+            info.unknown = dict(Counter(str(v) for v in present if _is_unknown(v)))
+            return numeric_out(numbers, [i for i, _ in known]), info
+    if all(isinstance(v, str) for v in present):
+        matches = [_NUM_UNIT.match(cast("str", v)) for v in present]
+        units = {m.group(2) for m in matches if m}
+        if all(matches) and len(units) == 1:
+            numbers = _numbers([m.group(1) for m in matches if m], info)
+            if numbers is not None:
+                info.unit = units.pop()
+                return numeric_out(numbers, present_idx), info
+    return pd.Series(values, index=series.index, dtype=object), info
+
+
+def _column_notes(reads: dict[str, _ColumnRead]) -> list[str]:
+    notes: list[str] = []
+    comma = [c for c, r in reads.items() if r.comma]
+    if comma:
+        notes.append(f"Decimal commas were read as numbers in: {', '.join(comma)}.")
+    unknown = [
+        f"{c} ({', '.join(f'{k!r} x{n}' for k, n in r.unknown.items())})"
+        for c, r in reads.items()
+        if r.unknown
+    ]
+    if unknown:
+        notes.append(
+            "Number columns with 'unknown'-type labels, read as numbers with those "
+            f"cells missing: {'; '.join(unknown)}."
         )
-        return out, comma
-    return pd.Series(values, index=series.index, dtype=object), False
+    units = [f"{c} ({r.unit})" for c, r in reads.items() if r.unit]
+    if units:
+        notes.append(
+            "Every cell carried the same unit, which was removed to read the numbers: "
+            f"{', '.join(units)}."
+        )
+    signs = [c for c, r in reads.items() if r.signs]
+    if signs:
+        notes.append(
+            f"'-' is a result next to '+' (negative), not a missing cell, in: {', '.join(signs)}."
+        )
+    padded = [c for c, r in reads.items() if r.padded]
+    if padded:
+        notes.append(f"Zero-padded codes kept as text (not numbers): {', '.join(padded)}.")
+    mixed = [c for c, r in reads.items() if r.mixed_separators]
+    if mixed:
+        notes.append(
+            "Decimal commas and decimal points are mixed, so the numbers were kept as "
+            f"text: {', '.join(mixed)}. Ask which separator the column uses."
+        )
+    return notes
 
 
 def read_table(path: str | Path, sheet: str | None = None) -> pd.DataFrame:
@@ -344,11 +463,11 @@ def read_table(path: str | Path, sheet: str | None = None) -> pd.DataFrame:
 
     columns: dict[str, pd.Series] = {}
     dropped_empty = 0
-    comma_cols: list[str] = []
+    reads: dict[str, _ColumnRead] = {}
     empty_named: list[str] = []
     unnamed: list[str] = []
     for j, name in enumerate(names):
-        series, comma = _convert(body.iloc[:, j])
+        series, info = _convert(body.iloc[:, j])
         if series.isna().all():
             if not name:
                 dropped_empty += 1
@@ -361,14 +480,12 @@ def read_table(path: str | Path, sheet: str | None = None) -> pd.DataFrame:
         while name in columns:
             name, k = f"{base}_{k}", k + 1
         columns[name] = series
-        if comma:
-            comma_cols.append(name)
+        reads[name] = info
     frame = pd.DataFrame(columns)
     frame = frame.dropna(how="all").reset_index(drop=True)
     if frame.empty:
         raise ValueError(f"table has no rows: {p}")
-    if comma_cols:
-        notes.append(f"Decimal commas were read as numbers in: {', '.join(comma_cols)}.")
+    notes += _column_notes(reads)
     if dropped_empty:
         notes.append(f"{dropped_empty} empty column(s) without a name were dropped.")
     if empty_named:
@@ -596,6 +713,7 @@ def output_file(
 _UNKNOWN_LABEL = re.compile(
     r"^\s*(unknown|unk|not\s+reported|not\s+recorded|not\s+stated|not\s+specified|"
     r"unspecified|not\s+available|not\s+known|undetermined|declined|refused|"
+    r"not\s+collected|not\s+assessed|not\s+done|not\s+tested|not\s+measured|"
     r"prefer\s+not\s+to\s+(say|answer)|other\s*/\s*unknown|unknown\s*/\s*other)\s*$",
     re.IGNORECASE,
 )
