@@ -346,7 +346,7 @@ class Comparison:
         p_value: The omnibus p-value (Greenhouse-Geisser corrected for a
             repeated-measures ANOVA when sphericity is violated).
         effect_name: Name of the effect size.
-        effect_size: The effect size value.
+        effect_size: The effect size value, or None when no library provides one.
         mean_difference: Mean of the first group minus mean of the second (t-tests
             only; numpy means).
         mean_difference_ci: 95 % CI of the mean difference (t-tests only).
@@ -368,7 +368,7 @@ class Comparison:
     dof: str
     p_value: float
     effect_name: str
-    effect_size: float
+    effect_size: float | None
     mean_difference_ci: tuple[float, float] | None
     mean_difference: float | None
     groups: pd.DataFrame
@@ -447,17 +447,18 @@ def _omnibus(method: str, data: GroupData) -> dict[str, object]:
         }
     if method == "kruskal":
         res = pg.kruskal(data=long, dv="value", between="group")
-        h = float(res["H"].iloc[0])
-        n = len(long)
         return {
             "statistic_name": "H",
-            "statistic": h,
+            "statistic": float(res["H"].iloc[0]),
             "dof": _fmt_dof(float(res["ddof1"].iloc[0])),
             "p": float(res["p_unc"].iloc[0]),
-            "effect_name": "epsilon squared",
-            "effect": h * (n + 1) / (n**2 - 1),
+            # No established library returns an effect size for Kruskal-Wallis
+            # (pingouin.kruskal gives H and p only); none is computed by hand.
+            "effect_name": "",
+            "effect": None,
             "ci": None,
-            "note": "",
+            "note": "no effect size: none of the statistics libraries used here provides one "
+            "for Kruskal-Wallis",
         }
     if method == "rm_anova":
         res = pg.rm_anova(
@@ -658,7 +659,7 @@ def compare(
         dof=str(res["dof"]),
         p_value=float(cast("float", res["p"])),
         effect_name=str(res["effect_name"]),
-        effect_size=float(cast("float", res["effect"])),
+        effect_size=None if res["effect"] is None else float(cast("float", res["effect"])),
         mean_difference_ci=ci,
         mean_difference=cast("float | None", res.get("diff")),
         groups=describe_groups(data),

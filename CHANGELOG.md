@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- `compare_groups` with Kruskal-Wallis no longer reports epsilon squared: it was computed by hand, and no library used here provides it. The result says no effect size is available.
+- New test: every tool's output schema allows null for fields that default to None (the bug that broke the cohort stack's index tools over MCP).
+
 ### Changed
 
 - The skill carries the stats routing the MedMCP core prompt dropped
