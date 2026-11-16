@@ -30,9 +30,10 @@ import pandas as pd
 TEXT_SUFFIXES = (".csv", ".tsv", ".txt", ".tab", ".data", ".dat")
 # Statistics-package files, read with pandas and pyreadstat; value labels applied.
 STATS_SUFFIXES = (".dta", ".sav", ".zsav", ".xpt", ".sas7bdat")
-SUPPORTED_SUFFIXES = (*TEXT_SUFFIXES, ".xlsx", ".xlsm", *STATS_SUFFIXES, ".csv.gz", ".tsv.gz")
+# Excel workbooks: .xlsx/.xlsm with openpyxl, legacy 97-2003 .xls with xlrd.
+EXCEL_SUFFIXES = (".xlsx", ".xlsm", ".xls")
+SUPPORTED_SUFFIXES = (*TEXT_SUFFIXES, *EXCEL_SUFFIXES, *STATS_SUFFIXES, ".csv.gz", ".tsv.gz")
 _UNSUPPORTED_HINTS = {
-    ".xls": " (Excel 97-2003); open it in Excel or LibreOffice and save it as .xlsx",
     ".ods": " (OpenDocument); save it as .xlsx or .csv",
     ".zip": " (an archive); extract it and pass the table inside",
     ".rar": " (an archive); extract it and pass the table inside",
@@ -234,20 +235,162 @@ def _read_text(p: Path, suffix: str) -> tuple[pd.DataFrame, list[str]]:
     return raw, notes
 
 
+_OLE2_MAGIC = b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1"
+_ZIP_MAGIC = b"PK\x03\x04"
+# The stream an OLE2 container holds when it is a password-protected .xlsx/.docx.
+_ENCRYPTED_PACKAGE = "EncryptedPackage".encode("utf-16-le")
+_EXCEL_ENGINES = {"xlsx": "openpyxl", "xls": "xlrd"}
+_ENCRYPTED = (
+    "{name} is password-protected (encrypted), so it cannot be read. Open it in Excel "
+    "or LibreOffice with the password, save an unprotected copy (.xlsx or .csv), and "
+    "pass that file."
+)
+_EXCEL_KIND_NAMES = {"xlsx": ".xlsx workbook", "xls": "legacy Excel 97-2003 (.xls) workbook"}
+
+
+def _excel_kind(p: Path) -> str:
+    """What a file with an Excel name holds, judged from its bytes, not its name.
+
+    Exports from hospital and web systems often save an HTML page or a CSV under
+    an ``.xls`` name, and a password-protected workbook is an OLE2 container
+    whatever its extension.
+
+    Returns:
+        ``xlsx``, ``xls``, ``encrypted``, ``html``, ``spreadsheetml`` (Excel 2003
+        XML), ``text``, ``empty`` or ``unknown``.
+    """
+    with p.open("rb") as handle:
+        head = handle.read(8192)
+    if head.startswith(_ZIP_MAGIC):
+        return "xlsx"
+    if head.startswith(_OLE2_MAGIC):
+        return "encrypted" if _ENCRYPTED_PACKAGE in p.read_bytes() else "xls"
+    if not head.strip():
+        return "empty"
+    if head.startswith((b"\xff\xfe", b"\xfe\xff")):
+        text = head.decode("utf-16", errors="ignore")
+    elif b"\x00" in head:
+        return "unknown"
+    else:
+        text = head.decode("utf-8", errors="ignore")
+    start = text.lstrip("\ufeff \t\r\n").lower()
+    if start.startswith("<"):
+        if "urn:schemas-microsoft-com:office:spreadsheet" in start:
+            return "spreadsheetml"
+        return "html" if b"<table" in p.read_bytes().lower() else "unknown"
+    return "text"
+
+
+def _cells(frame: pd.DataFrame) -> pd.DataFrame:
+    """A parsed HTML table as raw cells, its header row(s) back in the first row(s)."""
+    if isinstance(frame.columns, pd.RangeIndex):
+        return frame.astype(object)
+    levels = (
+        [list(map(str, frame.columns.get_level_values(i))) for i in range(frame.columns.nlevels)]
+        if isinstance(frame.columns, pd.MultiIndex)
+        else [list(map(str, frame.columns))]
+    )
+    body = frame.astype(object).where(frame.notna(), "").to_numpy().tolist()
+    return pd.DataFrame([*levels, *body], dtype=object)
+
+
+def _read_html_table(p: Path) -> tuple[pd.DataFrame, list[str]]:
+    """The first table of an HTML page saved with an Excel name."""
+    try:
+        tables = pd.read_html(p, header=None, keep_default_na=False)
+    except Exception as exc:  # lxml/pandas parse errors have no common base class
+        raise ValueError(
+            f"{p.name} has an Excel name but holds an HTML page whose table could not be "
+            f"read ({exc}); open it in Excel or LibreOffice and save it as .xlsx or .csv"
+        ) from exc
+    raws = [_cells(t) for t in tables]
+    filled = [r.map(lambda v: not _is_missing(v)).to_numpy(dtype=bool) for r in raws]
+    usable = [
+        i
+        for i, f in enumerate(filled)
+        if int(f.any(axis=0).sum()) >= 2 and int(f.any(axis=1).sum()) >= 2
+    ]
+    pick = usable[0] if usable else 0
+    note = (
+        f"{p.name} is not an Excel workbook but an HTML page with an Excel name (a "
+        "common export from web and hospital systems); its table was read."
+    )
+    if len(tables) > 1:
+        note += f" The page has {len(tables)} tables; table {pick + 1} was read."
+    return raws[pick], [note]
+
+
+def _unreadable_workbook(p: Path, kind: str, exc: Exception) -> ValueError:
+    """The message for a workbook that pandas could not open or parse."""
+    reason = str(exc).strip() or type(exc).__name__
+    if "encrypted" in reason.lower():
+        return ValueError(_ENCRYPTED.format(name=p.name))
+    return ValueError(
+        f"{p.name} looks like a {_EXCEL_KIND_NAMES[kind]} but could not be read "
+        f"({reason}); the file may be damaged or truncated. Re-export or re-download "
+        "it, or open it in Excel or LibreOffice and save it as .xlsx or .csv."
+    )
+
+
 def _read_excel(p: Path, sheet: str | None) -> tuple[pd.DataFrame, list[str]]:
-    """One sheet as raw cells; other sheets are named, never silently ignored."""
-    with pd.ExcelFile(p) as book:
+    """One sheet as raw cells; other sheets are named, never silently ignored.
+
+    The workbook format is taken from the file's bytes: an ``.xls`` that is
+    really an ``.xlsx``, an HTML page or a CSV is read as what it is, and an
+    encrypted, damaged or unreadable file is refused with what to do.
+    """
+    kind = _excel_kind(p)
+    suffix = p.suffix.lower()
+    if kind == "encrypted":
+        raise ValueError(_ENCRYPTED.format(name=p.name))
+    if kind == "spreadsheetml":
+        raise ValueError(
+            f"{p.name} is an Excel 2003 XML spreadsheet (SpreadsheetML), not a binary "
+            "workbook; open it in Excel or LibreOffice and save it as .xlsx or .csv"
+        )
+    if kind == "empty":
+        raise ValueError(f"{p.name} is empty (0 bytes or only blank space)")
+    if kind == "unknown":
+        raise ValueError(
+            f"{p.name} has an Excel name but is not an Excel workbook (nor an HTML or text "
+            "table); the file may be damaged or truncated. Re-export or re-download it, "
+            "or save it as .xlsx or .csv."
+        )
+    if kind == "html":
+        return _read_html_table(p)
+    if kind == "text":
+        raw, notes = _read_text(p, ".csv")
+        return raw, [
+            f"{p.name} is not an Excel workbook but a text table with an Excel name (a "
+            "common export); it was read as delimited text.",
+            *notes,
+        ]
+    notes: list[str] = []
+    expected = "xls" if suffix == ".xls" else "xlsx"
+    if kind != expected:
+        notes.append(
+            f"{p.name} is named {suffix} but is a {_EXCEL_KIND_NAMES[kind]}; it was read as one."
+        )
+    try:
+        book = pd.ExcelFile(p, engine=_EXCEL_ENGINES[kind])
+    except Exception as exc:  # xlrd, openpyxl and zipfile errors share no base class
+        raise _unreadable_workbook(p, kind, exc) from exc
+    with book:
         sheets = [str(s) for s in book.sheet_names]
+        name: str | int = 0
         if sheet is not None:
             match = [s for s in sheets if s == sheet] or [
                 s for s in sheets if s.casefold() == sheet.strip().casefold()
             ]
             if not match:
                 raise ValueError(f"sheet {sheet!r} not found in {p.name}; its sheets: {sheets}")
-            return pd.read_excel(book, sheet_name=match[0], header=None, keep_default_na=False), []
-        raw = pd.read_excel(book, sheet_name=0, header=None, keep_default_na=False)
-    if len(sheets) == 1:
-        return raw, []
+            name = match[0]
+        try:
+            raw = pd.read_excel(book, sheet_name=name, header=None, keep_default_na=False)
+        except Exception as exc:  # a damaged sheet inside a readable workbook
+            raise _unreadable_workbook(p, kind, exc) from exc
+    if sheet is not None or len(sheets) == 1:
+        return raw, notes
     filled = raw.map(lambda v: not _is_missing(v)).to_numpy(dtype=bool)
     if int(filled.any(axis=0).sum()) < 2 or int(filled.any(axis=1).sum()) < 2:
         raise ValueError(
@@ -256,8 +399,9 @@ def _read_excel(p: Path, sheet: str | None) -> tuple[pd.DataFrame, list[str]]:
             "the one with the data."
         )
     return raw, [
+        *notes,
         f"The workbook has {len(sheets)} sheets ({', '.join(sheets)}); only the first, "
-        f"{sheets[0]!r}, was read. Pass sheet='<name>' for another; sheets are not combined."
+        f"{sheets[0]!r}, was read. Pass sheet='<name>' for another; sheets are not combined.",
     ]
 
 
@@ -291,7 +435,7 @@ def _read_raw(p: Path, sheet: str | None) -> tuple[pd.DataFrame, list[str]]:
     suffix = p.suffix.lower()
     if suffix == ".gz" and len(suffixes) > 1 and suffixes[-2] in TEXT_SUFFIXES:
         suffix = suffixes[-2]
-    if suffix in (".xlsx", ".xlsm"):
+    if suffix in EXCEL_SUFFIXES:
         return _read_excel(p, sheet)
     if suffix in TEXT_SUFFIXES:
         return _read_text(p, suffix)
@@ -517,7 +661,8 @@ def read_table(path: str | Path, sheet: str | None = None) -> pd.DataFrame:
     """Read a table the way a clinician's export usually is.
 
     - CSV/TSV/text (also gzip-compressed, UTF-8, UTF-16 or Windows-1252), Excel
-      ``.xlsx``, Stata, SPSS and SAS files. Archives and binary files are
+      ``.xlsx``/``.xlsm`` and legacy ``.xls`` (also an HTML page or CSV saved
+      under an Excel name), Stata, SPSS and SAS files. Archives and binary files are
       refused with what to do.
     - The header row is found: title or group-label rows above it are skipped,
       and a units row directly under it (``years``, ``mm3``) becomes part of the

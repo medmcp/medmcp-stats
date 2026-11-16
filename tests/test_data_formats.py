@@ -15,6 +15,7 @@ from typing import Literal
 import pandas as pd
 import pyreadstat
 import pytest
+import xlwt
 
 from medmcp_stats.engine.data import read_table
 from medmcp_stats.tools.analysis import compare_groups, describe_table
@@ -106,9 +107,9 @@ def test_zip_named_csv_is_refused_clearly(tmp_path: Path) -> None:
         read_table(path)
 
 
-@pytest.mark.parametrize(("suffix", "hint"), [(".xls", r"save it as \.xlsx"), (".rar", "extract")])
+@pytest.mark.parametrize(("suffix", "hint"), [(".ods", r"save it as \.xlsx"), (".rar", "extract")])
 def test_unsupported_formats_say_what_to_do(tmp_path: Path, suffix: str, hint: str) -> None:
-    """Legacy Excel and archives are refused with the step that makes them readable."""
+    """OpenDocument and archives are refused with the step that makes them readable."""
     path = tmp_path / f"t{suffix}"
     path.write_bytes(b"x")
     with pytest.raises(ValueError, match=hint):
@@ -334,3 +335,115 @@ def test_table_one_leaves_out_empty_columns(tmp_path: Path, out: Path) -> None:
     assert "no values at all" in " ".join(result["notes"])
     with pytest.raises(ValueError, match="no values at all"):
         table_one(path, out, groupby="arm", columns=["age", "biomarker"])
+
+
+def _write_xls(path: Path, sheets: dict[str, pd.DataFrame]) -> None:
+    """A legacy Excel 97-2003 workbook (pandas no longer writes .xls)."""
+    book = xlwt.Workbook()
+    for name, frame in sheets.items():
+        sheet = book.add_sheet(name)
+        for j, column in enumerate(frame.columns):
+            sheet.write(0, j, str(column))
+        for i, row in enumerate(frame.itertuples(index=False), start=1):
+            for j, value in enumerate(row):
+                sheet.write(i, j, value.item() if hasattr(value, "item") else value)
+    book.save(str(path))
+
+
+def test_legacy_xls(tmp_path: Path, out: Path) -> None:
+    """A legacy .xls reads like an .xlsx, and describe_table works on it."""
+    path = tmp_path / "demographics.xls"
+    _write_xls(path, {"Sheet1": SMALL})
+    frame = read_table(path)
+    assert list(frame.columns) == list(SMALL.columns)
+    assert frame["age"].tolist() == SMALL["age"].tolist()
+    assert frame["sex"].tolist() == SMALL["sex"].tolist()
+    by_name = {c["column"]: c for c in describe_table(path, out)["columns"]}
+    assert str(by_name["age"]["type"]).startswith("numeric")
+
+
+def test_legacy_xls_sheets(tmp_path: Path) -> None:
+    """Several sheets in an .xls: same rules as .xlsx (first read and named, sheet=)."""
+    path = tmp_path / "t.xls"
+    _write_xls(path, {"HGJ": SMALL, "CHUS": SMALL.head(2)})
+    assert "only the first, 'HGJ'" in _notes(read_table(path))
+    assert len(read_table(path, "chus")) == 2
+    with pytest.raises(ValueError, match="not found"):
+        read_table(path, "Data")
+    cover = tmp_path / "cover.xls"
+    _write_xls(cover, {"Info": pd.DataFrame({"Study export": ["see 'Daten'"]}), "Daten": SMALL})
+    with pytest.raises(ValueError, match="Daten"):
+        read_table(cover)
+
+
+def test_xls_holding_html_is_read(tmp_path: Path) -> None:
+    """An HTML page saved as .xls (a web-system export) is read as its table."""
+    path = tmp_path / "export.xls"
+    path.write_text(
+        "<html><head><meta charset='utf-8'></head><body><table>"
+        "<tr><th>patient</th><th>age</th></tr>"
+        "<tr><td>P1</td><td>61.5</td></tr><tr><td>P2</td><td>47</td></tr>"
+        "</table></body></html>",
+        encoding="utf-8",
+    )
+    frame = read_table(path)
+    assert list(frame.columns) == ["patient", "age"]
+    assert frame["age"].tolist() == [61.5, 47.0]
+    assert "HTML page" in _notes(frame)
+
+
+def test_xls_holding_csv_is_read(tmp_path: Path) -> None:
+    """A semicolon CSV saved as .xls is read as text, with a note."""
+    path = tmp_path / "export.xls"
+    SMALL.to_csv(path, index=False, sep=";", decimal=",")
+    frame = read_table(path)
+    assert frame["age"].tolist() == SMALL["age"].tolist()
+    assert "text table with an Excel name" in _notes(frame)
+
+
+def test_xlsx_named_xls_is_read(tmp_path: Path) -> None:
+    """An .xlsx workbook renamed to .xls is read by its content."""
+    path = tmp_path / "t.xls"
+    with pd.ExcelWriter(path, engine="openpyxl") as writer:
+        SMALL.to_excel(writer, index=False)
+    frame = read_table(path)
+    assert frame.shape == SMALL.shape
+    assert "is a .xlsx workbook" in _notes(frame)
+
+
+@pytest.mark.parametrize(
+    ("content", "match"),
+    [
+        (b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1" + b"\x00" * 504, "damaged or truncated"),
+        (
+            b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1"
+            + b"\x00" * 504
+            + "EncryptedPackage".encode("utf-16-le"),
+            "password-protected",
+        ),
+        (b"PK\x03\x04" + b"\x00" * 100, "damaged or truncated"),
+        (b"\x00\x01\x02\x03binary", "not an Excel workbook"),
+        (
+            b'<?xml version="1.0"?><Workbook xmlns="urn:schemas-microsoft-com:office:spreadsheet">',
+            "SpreadsheetML",
+        ),
+        (b"", "is empty"),
+    ],
+    ids=["corrupt-ole2", "encrypted", "corrupt-zip", "binary", "spreadsheetml", "empty"],
+)
+def test_unreadable_xls_says_why(tmp_path: Path, content: bytes, match: str) -> None:
+    """Corrupt, encrypted or non-workbook .xls files get a specific message, no traceback."""
+    path = tmp_path / "t.xls"
+    path.write_bytes(content)
+    with pytest.raises(ValueError, match=match):
+        read_table(path)
+
+
+def test_truncated_xls_says_why(tmp_path: Path) -> None:
+    """An .xls cut off mid-download is refused as damaged."""
+    path = tmp_path / "t.xls"
+    _write_xls(path, {"Sheet1": SMALL})
+    data = path.read_bytes()
+    path.write_bytes(data[: len(data) // 2])
+    with pytest.raises(ValueError, match="damaged or truncated"):
+        read_table(path)

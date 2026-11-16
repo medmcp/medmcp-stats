@@ -68,6 +68,10 @@ installs the following libraries and fonts, each under its own license:
 
   - pyreadstat — reading SPSS (.sav) and SAS (.xpt, .sas7bdat) files.
     Apache-2.0. https://github.com/Roche/pyreadstat
+
+  - xlrd, lxml — reading legacy Excel 97-2003 (.xls) workbooks, and HTML tables
+    saved under an .xls name. BSD-3-Clause / BSD-3-Clause.
+    https://github.com/python-excel/xlrd https://lxml.de
     Cite (seaborn): Waskom M.L., "seaborn: statistical data visualization",
     Journal of Open Source Software 6(60):3021 (2021).
 
