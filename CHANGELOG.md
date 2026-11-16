@@ -9,6 +9,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Legacy Excel 97-2003 `.xls` tables are read (pandas with xlrd) by every
+  tool, with the same sheet rules as `.xlsx`: the first sheet is read and the
+  others are named, `sheet=` picks another, and a cover sheet first is refused
+  with the sheet names. An Excel-named file is read by what its bytes hold: an
+  HTML page or a CSV saved as `.xls` (common exports) is read as its table, an
+  `.xlsx` renamed `.xls` (or the reverse) is read as what it is, with a note.
+  An encrypted, damaged, truncated or Excel 2003 XML file is refused with a
+  specific message and the step that makes it readable, not a parser error.
 - Tool annotations for a stack-agnostic core: every tool declares
   `readOnlyHint`, `destructiveHint`, `idempotentHint` and `openWorldHint`
   explicitly (reasons in `server.py`). `check_assumptions` and `correlate`

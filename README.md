@@ -110,6 +110,8 @@ Python libraries from PyPI, each under its own licence:
 | [matplotlib](https://matplotlib.org) | figures | PSF-based (matplotlib licence) |
 | [seaborn](https://seaborn.pydata.org) | figures | BSD-3-Clause |
 | [openpyxl](https://openpyxl.readthedocs.io) | reading `.xlsx` tables | MIT |
+| [xlrd](https://github.com/python-excel/xlrd) | reading legacy Excel 97-2003 `.xls` tables | BSD-3-Clause |
+| [lxml](https://lxml.de) | reading HTML tables saved with an `.xls` name (web-system exports) | BSD-3-Clause |
 | [pyreadstat](https://github.com/Roche/pyreadstat) | reading SPSS `.sav` and SAS `.xpt` / `.sas7bdat` files | Apache-2.0 |
 | [Liberation fonts](https://github.com/liberationfonts/liberation-fonts) | figure text (metric-compatible with Arial and Times New Roman) | SIL OFL 1.1 |
 

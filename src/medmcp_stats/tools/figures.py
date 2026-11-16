@@ -152,7 +152,7 @@ def make_figure(
     - ``bland_altman``: agreement of ``y = [method_a, method_b]``.
 
     Args:
-        table_path: Absolute path to the table (.csv, .tsv, .xlsx).
+        table_path: Absolute path to the table (.csv, .tsv, .xlsx, .xls).
         output_dir: Workspace directory for all outputs.
         kind: Plot type (see above).
         y: Outcome column, or a list of columns.
