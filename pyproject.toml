@@ -28,7 +28,7 @@ classifiers = [
 keywords = ["medical", "statistics", "plotting", "publication figures", "ai-agent", "mcp"]
 requires-python = ">=3.12"
 dependencies = [
-    "mcp>=1.0",
+    "mcp>=1.19,<2",
     "pandas>=2.2",
     "numpy>=1.26",
     "scipy>=1.13",

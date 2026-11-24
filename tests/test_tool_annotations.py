@@ -1,7 +1,8 @@
-"""Every tool declares the standard MCP hints a stack-agnostic core reads.
+"""Every tool declares its effect and the standard MCP hints a stack-agnostic core reads.
 
 A client that knows no stack or tool names (the MedMCP core in plan-first mode)
-treats a tool by its ``ToolAnnotations`` as listed over MCP. These tests list the
+treats a tool by its effect (``_meta["org.medmcp/effect"]``) and its
+``ToolAnnotations`` as listed over MCP. These tests list the
 tools through a real MCP client session (in memory) so they see exactly what the
 core sees, and pin each value; ``server.py`` says why each one is what it is.
 """
@@ -18,13 +19,14 @@ import pytest
 from mcp.shared.memory import create_connected_server_and_client_session
 from mcp.types import Tool
 
+from medmcp_stats.effects import EFFECT_META_KEY
 from medmcp_stats.server import mcp
 
 ROOT = Path(__file__).resolve().parents[1]
 
-# Write no file at all: the only read-only tools.
+# Write no file at all: the only read-only tools (effect "read_only").
 READ_ONLY = {"check_assumptions", "correlate"}
-# Write their own results into output_dir (not destructive).
+# Write their own results into output_dir (effect "writes_new", not destructive).
 WRITES_RESULTS = {
     "describe_table",
     "frequencies",
@@ -65,16 +67,17 @@ def _label() -> dict[str, Any]:
 
 
 def test_every_listed_tool_is_pinned() -> None:
-    """A new tool must get its hints decided here, not inherit none."""
+    """A new tool must get its effect and hints decided here, not inherit none."""
     assert {tool.name for tool in _listed_tools()} == READ_ONLY | WRITES_RESULTS
 
 
 @pytest.mark.parametrize("name", sorted(READ_ONLY | WRITES_RESULTS))
-def test_tool_declares_all_four_hints(name: str) -> None:
-    """Explicit booleans for all four hints, with the intended values."""
+def test_tool_declares_its_effect_and_all_four_hints(name: str) -> None:
+    """The effect in ``_meta`` and explicit booleans for all four hints that follow."""
     tool = next(tool for tool in _listed_tools() if tool.name == name)
-    assert tool.annotations is not None
     read_only = name in READ_ONLY
+    assert tool.meta == {EFFECT_META_KEY: "read_only" if read_only else "writes_new"}
+    assert tool.annotations is not None
     assert tool.annotations.model_dump(include=_HINTS) == {
         "readOnlyHint": read_only,
         "destructiveHint": False,
