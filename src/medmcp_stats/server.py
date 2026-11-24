@@ -10,8 +10,8 @@ medmcp-cohort's job. See README.md for the tools and the workflow.
 from importlib.resources import files as _pkg_files
 
 from mcp.server.fastmcp import FastMCP
-from mcp.types import ToolAnnotations
 
+from medmcp_stats.effects import Effect, ToolEffect, tool_effect
 from medmcp_stats.tools.agreement import agreement
 from medmcp_stats.tools.analysis import (
     check_assumptions,
@@ -33,53 +33,59 @@ from medmcp_stats.tools.table_one import table_one
 
 mcp = FastMCP("medmcp-stats")
 
-# Every tool declares all four standard MCP hints explicitly; a client that knows
-# no stack or tool names (the MedMCP core in plan-first mode) treats the tool by
-# them:
+# Every tool declares its effect for the approval card (effects.py, which sets
+# readOnlyHint and destructiveHint from it) and the other two standard MCP hints
+# explicitly; a client that knows no stack or tool names (the MedMCP core in
+# plan-first mode) treats the tool by them:
 #
-# - readOnlyHint: True only for check_assumptions and correlate, which take no
-#   output_dir and write no file at all. Every other tool writes a CSV, Markdown,
-#   figure or figure recipe (power_analysis only when given output_dir, so it is
-#   not read-only either).
-# - destructiveHint: False for every tool. None deletes anything; each writes
+# - "read_only" only for check_assumptions and correlate, which take no
+#   output_dir and write no file at all. Every other tool is "writes_new": it
+#   writes a CSV, Markdown, figure or figure recipe (power_analysis only when
+#   given output_dir, so it is not read-only either).
+# - No tool is destructive. None deletes anything; each writes
 #   its own results (a default stem such as ``table1``, ``regression_<outcome>``,
 #   or the caller's ``filename``) into output_dir, and re-creating those is not
 #   destructive: the core asks before a call whose output path already exists.
 #   A result never lands on an input: every write checks its final path
 #   against the call's input files (engine.data.writable_output) and refuses
 #   (tests/test_no_input_overwrite.py).
-#   restyle_figure writes ``<stem>_v2`` beside the figure it restyles.
-# - idempotentHint: True for every tool. The same call on the same table writes
-#   the same files again (bootstraps are seeded; the imputers are deterministic).
+#   restyle_figure writes the next free ``<stem>_v<N>`` beside the figure it restyles.
+# - idempotentHint: True for every tool but restyle_figure. The same call on the
+#   same table writes the same files again (bootstraps are seeded; the imputers
+#   are deterministic); restyle_figure writes one more version each time.
 # - openWorldHint: False everywhere. The stack reads and writes local files only.
 #
 # No tool takes the user's verbatim reply, so the image label declares no
 # "requires_user_reply". tests/test_tool_annotations.py pins every value.
-_LOOKUP = ToolAnnotations(
-    readOnlyHint=True, destructiveHint=False, idempotentHint=True, openWorldHint=False
-)
-_WRITES_RESULTS = ToolAnnotations(
-    readOnlyHint=False, destructiveHint=False, idempotentHint=True, openWorldHint=False
-)
 
-mcp.add_tool(describe_table, annotations=_WRITES_RESULTS)  # <stem>.csv
-mcp.add_tool(frequencies, annotations=_WRITES_RESULTS)  # <stem>.csv
-mcp.add_tool(table_one, annotations=_WRITES_RESULTS)  # table1[_by_<group>].csv/.md
-mcp.add_tool(check_assumptions, annotations=_LOOKUP)  # returns its result only
-mcp.add_tool(compare_groups, annotations=_WRITES_RESULTS)  # results CSV
-mcp.add_tool(correlate, annotations=_LOOKUP)  # returns its result only
-mcp.add_tool(contingency_test, annotations=_WRITES_RESULTS)  # contingency_<r>_by_<c>.csv
-mcp.add_tool(regress, annotations=_WRITES_RESULTS)  # regression_<outcome>.csv
-mcp.add_tool(make_figure, annotations=_WRITES_RESULTS)  # figures + .plot.json recipe
-mcp.add_tool(restyle_figure, annotations=_WRITES_RESULTS)  # <stem>_v2 (+1) figures + recipe
-mcp.add_tool(survival_analysis, annotations=_WRITES_RESULTS)  # curve + summary CSV
-mcp.add_tool(impute, annotations=_WRITES_RESULTS)  # <table>_imputed.csv
-mcp.add_tool(adjust_pvalues, annotations=_WRITES_RESULTS)  # results CSV
-mcp.add_tool(forest_plot, annotations=_WRITES_RESULTS)  # forest_<table> figures
-mcp.add_tool(power_analysis, annotations=_WRITES_RESULTS)  # power_<design> figure, with output_dir
-mcp.add_tool(diagnostic_performance, annotations=_WRITES_RESULTS)  # ROC/calibration + CSVs
-mcp.add_tool(agreement, annotations=_WRITES_RESULTS)  # agreement_* CSVs + figure
-mcp.add_tool(intraclass_correlation, annotations=_WRITES_RESULTS)  # icc_* CSV
+
+def _effect(effect: Effect, *, idempotent: bool = True) -> ToolEffect:
+    """Registration arguments: the effect, idempotent unless said, without network."""
+    kwargs = tool_effect(effect)
+    kwargs["annotations"] = kwargs["annotations"].model_copy(
+        update={"idempotentHint": idempotent, "openWorldHint": False}
+    )
+    return kwargs
+
+
+mcp.add_tool(describe_table, **_effect("writes_new"))  # <stem>.csv
+mcp.add_tool(frequencies, **_effect("writes_new"))  # <stem>.csv
+mcp.add_tool(table_one, **_effect("writes_new"))  # table1[_by_<group>].csv/.md
+mcp.add_tool(check_assumptions, **_effect("read_only"))  # returns its result only
+mcp.add_tool(compare_groups, **_effect("writes_new"))  # results CSV
+mcp.add_tool(correlate, **_effect("read_only"))  # returns its result only
+mcp.add_tool(contingency_test, **_effect("writes_new"))  # contingency_<r>_by_<c>.csv
+mcp.add_tool(regress, **_effect("writes_new"))  # regression_<outcome>.csv
+mcp.add_tool(make_figure, **_effect("writes_new"))  # figures + .plot.json recipe
+mcp.add_tool(restyle_figure, **_effect("writes_new", idempotent=False))  # <stem>_v<N> + recipe
+mcp.add_tool(survival_analysis, **_effect("writes_new"))  # curve + summary CSV
+mcp.add_tool(impute, **_effect("writes_new"))  # <table>_imputed.csv
+mcp.add_tool(adjust_pvalues, **_effect("writes_new"))  # results CSV
+mcp.add_tool(forest_plot, **_effect("writes_new"))  # forest_<table> figures
+mcp.add_tool(power_analysis, **_effect("writes_new"))  # power_<design> figure, with output_dir
+mcp.add_tool(diagnostic_performance, **_effect("writes_new"))  # ROC/calibration + CSVs
+mcp.add_tool(agreement, **_effect("writes_new"))  # agreement_* CSVs + figure
+mcp.add_tool(intraclass_correlation, **_effect("writes_new"))  # icc_* CSV
 
 
 def server_config() -> dict[str, object]:

@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Every tool declares its effect (read-only, writes new files, destructive) for MedMCP's approval card.
 - Legacy Excel 97-2003 `.xls` tables are read (pandas with xlrd) by every
   tool, with the same sheet rules as `.xlsx`: the first sheet is read and the
   others are named, `sheet=` picks another, and a cover sheet first is refused
@@ -45,6 +46,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `restyle_figure` keeps every earlier version (`_v2`, `_v3`, …) instead of overwriting the last one.
 - No tool writes a result over one of its own inputs. Every write checks its
   final path (including a given `filename`) against the input table, figure
   recipe and the recipe's table, through links too, and refuses with the

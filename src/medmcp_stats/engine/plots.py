@@ -240,10 +240,23 @@ def _errorbar(error: ErrorBar) -> Any:
 
 
 def _versioned(stem: Path) -> Path:
-    """``fig`` -> ``fig_v2``; ``fig_v2`` -> ``fig_v3``."""
+    """The next free version of the figure *stem*: ``fig`` or ``fig_v2`` -> ``fig_v<N>``.
+
+    Versions count from the original, so restyling ``fig_v2`` gives a version of
+    ``fig`` (not ``fig_v2_v2``). ``N`` is one above the highest version that has
+    any file beside it (a figure in any format, its recipe or its statistics), so
+    no earlier version is overwritten and the numbers follow the order the
+    versions were made in.
+    """
     match = re.fullmatch(r"(.*)_v(\d+)", stem.name)
-    name = f"{match[1]}_v{int(match[2]) + 1}" if match else f"{stem.name}_v2"
-    return stem.with_name(name)
+    base = match[1] if match else stem.name
+    version_file = re.compile(re.escape(base) + r"_v(\d+)(?:\.|_statistics\.csv$)")
+    taken = [
+        int(found[1])
+        for path in stem.parent.iterdir()
+        if (found := version_file.match(path.name)) is not None
+    ]
+    return stem.with_name(f"{base}_v{max([1, *taken]) + 1}")
 
 
 def _default_stem(spec: PlotSpec) -> str:

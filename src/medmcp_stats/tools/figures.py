@@ -302,8 +302,9 @@ def restyle_figure(  # noqa: D417 - the other options are documented on make_fig
 
     Give only what should change; everything else stays as it was. Every option
     means the same as in ``make_figure`` (``colors`` merges with earlier choices;
-    an empty ``title`` removes it). The new version is written beside the old
-    one (``_v2``, ``_v3`` …), so earlier versions are kept.
+    an empty ``title`` removes it). Each call writes the next free version beside
+    the original (``_v2``, ``_v3`` …, also when a version is restyled); no earlier
+    version is ever overwritten.
 
     Args:
         spec_path: The ``.plot.json`` recipe returned by ``make_figure``.
