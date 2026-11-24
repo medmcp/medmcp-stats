@@ -45,6 +45,8 @@ WRITES_RESULTS = {
     "agreement",
     "intraclass_correlation",
 }
+# Write one more file each time they are called with the same arguments.
+NOT_IDEMPOTENT = {"restyle_figure"}
 _HINTS = {"readOnlyHint", "destructiveHint", "idempotentHint", "openWorldHint"}
 
 
@@ -81,7 +83,7 @@ def test_tool_declares_its_effect_and_all_four_hints(name: str) -> None:
     assert tool.annotations.model_dump(include=_HINTS) == {
         "readOnlyHint": read_only,
         "destructiveHint": False,
-        "idempotentHint": True,
+        "idempotentHint": name not in NOT_IDEMPOTENT,
         "openWorldHint": False,
     }
 

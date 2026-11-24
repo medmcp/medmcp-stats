@@ -46,6 +46,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `restyle_figure` keeps every earlier version (`_v2`, `_v3`, …) instead of overwriting the last one.
 - No tool writes a result over one of its own inputs. Every write checks its
   final path (including a given `filename`) against the input table, figure
   recipe and the recipe's table, through links too, and refuses with the

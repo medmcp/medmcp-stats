@@ -49,20 +49,21 @@ mcp = FastMCP("medmcp-stats")
 #   A result never lands on an input: every write checks its final path
 #   against the call's input files (engine.data.writable_output) and refuses
 #   (tests/test_no_input_overwrite.py).
-#   restyle_figure writes ``<stem>_v2`` beside the figure it restyles.
-# - idempotentHint: True for every tool. The same call on the same table writes
-#   the same files again (bootstraps are seeded; the imputers are deterministic).
+#   restyle_figure writes the next free ``<stem>_v<N>`` beside the figure it restyles.
+# - idempotentHint: True for every tool but restyle_figure. The same call on the
+#   same table writes the same files again (bootstraps are seeded; the imputers
+#   are deterministic); restyle_figure writes one more version each time.
 # - openWorldHint: False everywhere. The stack reads and writes local files only.
 #
 # No tool takes the user's verbatim reply, so the image label declares no
 # "requires_user_reply". tests/test_tool_annotations.py pins every value.
 
 
-def _effect(effect: Effect) -> ToolEffect:
-    """Registration arguments: the effect, idempotent, without network."""
+def _effect(effect: Effect, *, idempotent: bool = True) -> ToolEffect:
+    """Registration arguments: the effect, idempotent unless said, without network."""
     kwargs = tool_effect(effect)
     kwargs["annotations"] = kwargs["annotations"].model_copy(
-        update={"idempotentHint": True, "openWorldHint": False}
+        update={"idempotentHint": idempotent, "openWorldHint": False}
     )
     return kwargs
 
@@ -76,7 +77,7 @@ mcp.add_tool(correlate, **_effect("read_only"))  # returns its result only
 mcp.add_tool(contingency_test, **_effect("writes_new"))  # contingency_<r>_by_<c>.csv
 mcp.add_tool(regress, **_effect("writes_new"))  # regression_<outcome>.csv
 mcp.add_tool(make_figure, **_effect("writes_new"))  # figures + .plot.json recipe
-mcp.add_tool(restyle_figure, **_effect("writes_new"))  # <stem>_v2 (+1) figures + recipe
+mcp.add_tool(restyle_figure, **_effect("writes_new", idempotent=False))  # <stem>_v<N> + recipe
 mcp.add_tool(survival_analysis, **_effect("writes_new"))  # curve + summary CSV
 mcp.add_tool(impute, **_effect("writes_new"))  # <table>_imputed.csv
 mcp.add_tool(adjust_pvalues, **_effect("writes_new"))  # results CSV
