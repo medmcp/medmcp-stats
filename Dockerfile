@@ -42,7 +42,10 @@ ENV PATH=/app/.venv/bin:$PATH \
 
 # Build matplotlib's font cache now: the core starts a fresh container per session
 # (--rm), and scanning fonts on every start would eat into the startup budget.
-RUN python -c "import matplotlib.font_manager as fm; fm.findfont('Liberation Sans', fallback_to_default=False)"
+# The core runs the stack as the host user, not root: keep the cache readable and writable
+# for any user, or matplotlib warns and rebuilds it in /tmp on every start.
+RUN python -c "import matplotlib.font_manager as fm; fm.findfont('Liberation Sans', fallback_to_default=False)" \
+ && chmod -R a+rwX /app/.matplotlib
 
 # stdio MCP server. tini reaps the process and forwards signals; stdio passes through.
 ENTRYPOINT ["tini", "--", "medmcp-stats"]

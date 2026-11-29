@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- `where`: an `in` list may be written with brackets (`group in [A, B]`). Before, it matched no row.
+- `compare_groups`: a grouping column called `Group` reads "between groups", not "between Group groups".
+- Image: matplotlib's font cache is usable by the host user the core runs the stack as. Before, every start warned and rebuilt it in /tmp.
+
 ## [0.1.0] - 2026-11-29
 
 ### Added
