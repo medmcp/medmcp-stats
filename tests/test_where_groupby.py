@@ -315,3 +315,31 @@ async def test_changed_tools_validate_against_output_schemas(
         )
         assert bad.isError
         assert "startswith" in json.dumps([c.model_dump() for c in bad.content])
+
+
+@pytest.mark.parametrize(
+    "condition",
+    [
+        "Disease_Subtype in RRMS, SPMS",
+        "Disease_Subtype in [RRMS, SPMS]",
+        "Disease_Subtype in (RRMS, SPMS)",
+        "Disease_Subtype in ['RRMS', 'SPMS']",
+    ],
+)
+def test_an_in_list_may_be_written_with_brackets(condition: str) -> None:
+    """Models write lists as ``[A, B]``; that keeps the same rows as ``A, B``."""
+    kept = apply_where(FRAME, [condition])
+    assert sorted(kept["participant_id"]) == ["sub-tbi01", "sub-tbi02"]
+
+
+def test_a_column_named_group_is_not_called_group_groups(tmp_path: Path) -> None:
+    """A grouping column called 'Group' reads 'between groups', not 'between Group groups'."""
+    table = tmp_path / "t.csv"
+    pd.DataFrame(
+        {"EF": [60, 62, 65, 58, 30, 25, 28, 35], "Group": ["NOR"] * 4 + ["DCM"] * 4}
+    ).to_csv(table, index=False)
+    out = tmp_path / "out"
+    out.mkdir()
+    result = compare_groups(table, out, "EF", "Group")
+    assert "between groups" in result["report_sentence"]
+    assert "Group groups" not in result["report_sentence"]

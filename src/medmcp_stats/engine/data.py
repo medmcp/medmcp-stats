@@ -865,6 +865,14 @@ def _unquote(text: str) -> str:
     return text
 
 
+def _list_items(text: str) -> list[str]:
+    """The comma-separated values of an ``in`` list, also written as ``[A, B]`` or ``(A, B)``."""
+    text = text.strip()
+    if len(text) >= 2 and (text[0], text[-1]) in {("[", "]"), ("(", ")"), ("{", "}")}:
+        text = text[1:-1]
+    return [v for v in text.split(",") if v.strip()]
+
+
 def _coerce(values: list[str], series: pd.Series) -> list[object]:
     if pd.api.types.is_numeric_dtype(series):
         try:
@@ -985,7 +993,7 @@ def _condition_mask(frame: pd.DataFrame, cond: _Condition) -> pd.Series:
     elif op in _TEXT_OPS:
         hit = _labels(series).map(_text_test(cond)).astype(bool)
     elif op == "in":
-        values = _coerce([_unquote(v) for v in cond.value.split(",") if v.strip()], series)
+        values = _coerce([_unquote(v) for v in _list_items(cond.value)], series)
         hit = series.isin(values) | _labels(series).isin([category_label(v) for v in values])
     elif op in ("==", "!="):
         (value,) = _coerce([cond.value], series)
@@ -1046,8 +1054,8 @@ def apply_where(frame: pd.DataFrame, where: Sequence[str] | None) -> pd.DataFram
     """Keep the rows matching every condition in *where* (AND).
 
     Each condition is ``"<column> <op> <value>"``: ``== != < <= > >=``, ``in`` /
-    ``not in`` (comma-separated values), the text operators ``startswith``,
-    ``endswith``, ``contains`` and ``matches`` (a regular expression searched in
+    ``not in`` (comma-separated values; ``in [A, B]`` works too), the text operators
+    ``startswith``, ``endswith``, ``contains`` and ``matches`` (a regular expression searched in
     the cell; ``regex`` is the same), each with ``not`` and with an ``i`` prefix
     for any case (``istartswith``), and ``<column> is missing`` / ``is not
     missing``. E.g. ``"sex == F"``, ``"age >= 40"``, ``"subtype in RRMS, SPMS"``,
