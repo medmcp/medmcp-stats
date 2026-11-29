@@ -497,7 +497,14 @@ def compare_groups(
     value_label = "_vs_".join(gd.order) if wide else value
     group_label = "columns" if wide else group
     subject_text = " and ".join(gd.order) if wide else value
-    scope = "" if wide else (f" across {group}" if gd.paired else f" between {group} groups")
+    if wide:
+        scope = ""
+    elif gd.paired:
+        scope = f" across {group}"
+    elif group.lower() in {"group", "groups"}:
+        scope = " between groups"  # not "between Group groups"
+    else:
+        scope = f" between {group} groups"
     stat = (
         f"{res.statistic_name}({res.dof}) = {res.statistic:.3f}"
         if res.dof
