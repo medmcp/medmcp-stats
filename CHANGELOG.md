@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.1.0] - 2026-11-29
+
 ### Added
 
 - Releases: pushing `vX.Y.Z` checks the tag against `pyproject.toml` and CHANGELOG, publishes `:X.Y.Z`, `:X.Y` and `:latest` (signed, with a GitHub Release); the image and the MCP handshake report the stack's version. Before, only `:main` existed and the server reported the mcp library's version.
@@ -44,50 +46,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `groups` overlap, match nothing or leave many rows out. A column name matching
   several columns is refused with the candidates as a question; a misspelt one
   with the closest names. `table_notes` say how many rows each filter kept.
-
-### Fixed
-
-- `restyle_figure` keeps every earlier version (`_v2`, `_v3`, …) instead of overwriting the last one.
-- No tool writes a result over one of its own inputs. Every write checks its
-  final path (including a given `filename`) against the input table, figure
-  recipe and the recipe's table, through links too, and refuses with the
-  alternative (another `filename`, or an `output_dir` outside the data). Before,
-  `filename` equal to the table's name with `output_dir` its folder overwrote
-  the table in most tools. `tests/test_no_input_overwrite.py` checks each tool.
-- `compare_groups` with Kruskal-Wallis no longer reports epsilon squared: it was computed by hand, and no library used here provides it. The result says no effect size is available.
-- New test: every tool's output schema allows null for fields that default to None (the bug that broke the cohort stack's index tools over MCP).
-
-### Changed
-
-- Column names also match ignoring spaces, underscores and punctuation when
-  exactly one column does (`disease subtype` finds `Disease_Subtype`).
-- `describe_table` calls a column without any value `empty (no values)`, not
-  categorical.
-
-- The skill carries the stats routing the MedMCP core prompt dropped
-  (medmcp#179): `describe_table` straight on the file (no `cat` or Python
-  first; `;` exports, decimal commas, title rows, `table_notes`),
-  `survival_analysis` with `event_values` / `censor_duration` and its own
-  Kaplan-Meier curve, `adjust_pvalues` for typed p-values, and look for a tool
-  (`search_tool_functions`) or say none covers it.
-
-- `compare_groups` returns the mean difference (first group minus second, with
-  its direction) that the t-test CI belongs to, and puts it in the results
-  sentence. Its display rules and the skill ask for the size of a two-group
-  difference, its CI and effect size in plain words, not only the p-value; a
-  significant but negligible difference (about one year of age, d ≈ 0.1) is called
-  negligible; groups that differ in composition (sex-specific tumours) are flagged
-  as possibly confounded. Rehearsal D13 reported the sex age difference only as
-  Table 1's p-value.
-- `table_one` notes categorical columns with 'Unknown' / 'Not Reported' labels:
-  kept as a category (and part of the test), not missing, with the `where` filter
-  that leaves them out. The skill asks to say how they were treated.
-- Skill: plans name a tool for every count and test, never a bash or python step.
-- `agreement` points to `intraclass_correlation` for an ICC.
-
-- Skill and `adjust_pvalues` docstring: numbers typed in the chat (p-values to correct, proportions for a sample size) go to the tools, never worked out in the answer; results never go into a dataset folder. Rehearsal C11 adjusted ten p-values by hand; C9 wrote its output next to the dataset's table.
-
-### Added
 
 - `frequencies`: value counts of one or more categorical columns (pandas
   `value_counts`): n, % of all rows and % of non-missing, most frequent first,
@@ -197,7 +155,47 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Skill `statistical-analysis`.
 - Licensed GPL-3.0-or-later, because the tests build on pingouin (GPL-3.0).
 
+### Changed
+
+- Column names also match ignoring spaces, underscores and punctuation when
+  exactly one column does (`disease subtype` finds `Disease_Subtype`).
+- `describe_table` calls a column without any value `empty (no values)`, not
+  categorical.
+
+- The skill carries the stats routing the MedMCP core prompt dropped
+  (medmcp#179): `describe_table` straight on the file (no `cat` or Python
+  first; `;` exports, decimal commas, title rows, `table_notes`),
+  `survival_analysis` with `event_values` / `censor_duration` and its own
+  Kaplan-Meier curve, `adjust_pvalues` for typed p-values, and look for a tool
+  (`search_tool_functions`) or say none covers it.
+
+- `compare_groups` returns the mean difference (first group minus second, with
+  its direction) that the t-test CI belongs to, and puts it in the results
+  sentence. Its display rules and the skill ask for the size of a two-group
+  difference, its CI and effect size in plain words, not only the p-value; a
+  significant but negligible difference (about one year of age, d ≈ 0.1) is called
+  negligible; groups that differ in composition (sex-specific tumours) are flagged
+  as possibly confounded. Rehearsal D13 reported the sex age difference only as
+  Table 1's p-value.
+- `table_one` notes categorical columns with 'Unknown' / 'Not Reported' labels:
+  kept as a category (and part of the test), not missing, with the `where` filter
+  that leaves them out. The skill asks to say how they were treated.
+- Skill: plans name a tool for every count and test, never a bash or python step.
+- `agreement` points to `intraclass_correlation` for an ICC.
+
+- Skill and `adjust_pvalues` docstring: numbers typed in the chat (p-values to correct, proportions for a sample size) go to the tools, never worked out in the answer; results never go into a dataset folder. Rehearsal C11 adjusted ten p-values by hand; C9 wrote its output next to the dataset's table.
+
 ### Fixed
+
+- `restyle_figure` keeps every earlier version (`_v2`, `_v3`, …) instead of overwriting the last one.
+- No tool writes a result over one of its own inputs. Every write checks its
+  final path (including a given `filename`) against the input table, figure
+  recipe and the recipe's table, through links too, and refuses with the
+  alternative (another `filename`, or an `output_dir` outside the data). Before,
+  `filename` equal to the table's name with `output_dir` its folder overwrote
+  the table in most tools. `tests/test_no_input_overwrite.py` checks each tool.
+- `compare_groups` with Kruskal-Wallis no longer reports epsilon squared: it was computed by hand, and no library used here provides it. The result says no effect size is available.
+- New test: every tool's output schema allows null for fields that default to None (the bug that broke the cohort stack's index tools over MCP).
 
 - Tables from 40 open clinical datasets and 23 damaged variants (tables-batch1)
   exposed reading and analysis errors; each has a regression test:
