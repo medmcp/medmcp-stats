@@ -11,6 +11,7 @@ from importlib.resources import files as _pkg_files
 
 from mcp.server.fastmcp import FastMCP
 
+from medmcp_stats import __version__
 from medmcp_stats.effects import Effect, ToolEffect, tool_effect
 from medmcp_stats.tools.agreement import agreement
 from medmcp_stats.tools.analysis import (
@@ -32,6 +33,10 @@ from medmcp_stats.tools.survival import survival_analysis
 from medmcp_stats.tools.table_one import table_one
 
 mcp = FastMCP("medmcp-stats")
+
+# Report this stack's own version in the MCP handshake (serverInfo.version). FastMCP
+# takes no version argument and otherwise reports the mcp library's version.
+mcp._mcp_server.version = __version__  # pyright: ignore[reportPrivateUsage]
 
 # Every tool declares its effect for the approval card (effects.py, which sets
 # readOnlyHint and destructiveHint from it) and the other two standard MCP hints
