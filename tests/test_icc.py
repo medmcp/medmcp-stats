@@ -109,5 +109,8 @@ def test_missing_ratings_dropped_and_bias_noted(tmp_path: Path) -> None:
     assert any("differ systematically" in n for n in res["notes"])
     by_form = {f["form"]: f["icc"] for f in res["forms"]}
     assert by_form["ICC(C,1)"] > by_form["ICC(A,1)"]  # type: ignore[operator]
-    with pytest.raises(ValueError, match="dataset folder"):
-        intraclass_correlation(path, tmp_path, raters=["r1", "r2"])
+    assert res["report_sentence"].startswith("Reliability of r1, r2, r3 on 39 subjects was ")
+    assert "differed systematically" in res["report_sentence"]
+    # Next to the table is allowed, as for every other stats tool.
+    beside = intraclass_correlation(path, tmp_path, raters=["r1", "r2"])
+    assert Path(beside["statistics_path"]).parent == tmp_path

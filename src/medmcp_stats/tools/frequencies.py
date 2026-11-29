@@ -10,7 +10,6 @@ from medmcp_stats.engine.frequencies import frequencies as count_frequencies
 from medmcp_stats.tools._common import (
     PRIVACY,
     TABLE_NOTES_RULE,
-    check_output_dir,
     load,
     questions,
     records,
@@ -98,7 +97,6 @@ def frequencies(
     Returns:
         A :class:`FrequencyResult`.
     """
-    check_output_dir(table_path, output_dir)
     frame = load(table_path, sheet, where)
     res = count_frequencies(frame, columns, groupby=groupby, top=top)
     default = (
