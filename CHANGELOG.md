@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- Releases: the signing step installs cosign from a pinned version, as the core does. Before, v0.1.0 built both images but stopped before publishing `:0.1.0`, `:0.1` and `:latest`.
+
 ## [0.1.0] - 2026-11-29
 
 ### Added
