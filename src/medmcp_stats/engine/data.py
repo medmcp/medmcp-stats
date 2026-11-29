@@ -850,7 +850,12 @@ def resolve_column(frame: pd.DataFrame, name: str) -> str:
     by_norm = {_norm(c): c for c in columns}
     close = [by_norm[m] for m in difflib.get_close_matches(_norm(name), list(by_norm), n=3)]
     close += [c for c in columns if _norm(name) and _norm(name) in _norm(c) and c not in close][:3]
-    message = f"column {name!r} not found; available columns: {columns}."
+    message = (
+        f"column {name!r} not found; available columns: {columns}. If the value has to be "
+        "computed first (a ratio, a difference, a count per subject) or comes from another "
+        "table, make it with medmcp-cohort transform_table (derive, pivot, join), not a "
+        "script."
+    )
     if close:
         questions = [f"Did you mean {' or '.join(map(repr, close))} for {name!r}?"]
     else:

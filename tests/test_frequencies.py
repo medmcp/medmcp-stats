@@ -83,11 +83,11 @@ def test_where_filters_rows(tmp_path: Path) -> None:
     assert res["n"] == 25
 
 
-def test_refuses_dataset_folder_and_id_columns(tmp_path: Path) -> None:
-    """Results never go next to the table; an id column is not listed."""
+def test_writes_next_to_the_table_and_refuses_id_columns(tmp_path: Path) -> None:
+    """Results may go next to the table, as for every other tool; an id column is not listed."""
     path = _table(tmp_path)
-    with pytest.raises(ValueError, match="dataset folder"):
-        frequencies(path, path.parent, ["tumour"])
+    beside = frequencies(path, path.parent, ["tumour"])
+    assert Path(beside["csv_path"]).parent == path.parent
     with pytest.raises(ValueError, match="identifies patients"):
         frequencies(path, tmp_path / "out", ["patient_id"])
     with pytest.raises(ValueError, match="top"):

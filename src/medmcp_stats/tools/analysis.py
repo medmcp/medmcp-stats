@@ -731,6 +731,7 @@ class ContingencyResult(TypedDict):
         p_text: The p-value as written in a paper.
         cramers_v: Cramér's V effect size.
         odds_ratio: Odds ratio with 95 % CI (2x2 only).
+        report_sentence: A results sentence for a manuscript.
         advisory: Non-binding notes.
         results_path: The tables as CSV.
         table_notes: How the table was read (header row, decimal commas, empty
@@ -749,6 +750,7 @@ class ContingencyResult(TypedDict):
     p_text: str
     cramers_v: float | None
     odds_ratio: dict[str, object] | None
+    report_sentence: str
     advisory: list[str]
     results_path: str
     table_notes: list[str]
@@ -810,6 +812,22 @@ def contingency_test(
             "ci95": [num(res.odds_ratio_ci[0], 3), num(res.odds_ratio_ci[1], 3)],
         }
     statistic = f"χ²({res.dof}) = {res.statistic:.3f}" if res.statistic is not None else ""
+    parts = [res.test_name, *([statistic] if statistic else []), p_text(res.p_value)]
+    parts.append(f"Cramér's V = {res.cramers_v:.2f}")
+    if res.odds_ratio is not None and res.odds_ratio_ci is not None:
+        parts.append(
+            f"odds ratio {res.odds_ratio:.2f} (95% CI {res.odds_ratio_ci[0]:.2f} to "
+            f"{res.odds_ratio_ci[1]:.2f})"
+        )
+    associated = (
+        "were associated"
+        if res.p_value < inference.ALPHA
+        else ("were not significantly associated")
+    )
+    sentence = (
+        f"{rc} and {cc} {associated} ({', '.join(parts)}; "
+        f"n = {int(res.observed.to_numpy().sum())})."
+    )
     return ContingencyResult(
         test=res.test_name,
         reason=res.reason,
@@ -820,6 +838,7 @@ def contingency_test(
         p_text=p_text(res.p_value),
         cramers_v=num(res.cramers_v, 3),
         odds_ratio=odds,
+        report_sentence=sentence,
         advisory=res.advisory,
         results_path=str(dest),
         table_notes=table_notes(frame),
@@ -828,7 +847,11 @@ def contingency_test(
             "DISPLAY RULES — follow exactly:\n"
             "Show the observed counts table, then the test and why, the statistic, p_text, "
             "Cramér's V, and the odds ratio with 95% CI when present. Relay every "
-            "advisory.\n" + PRIVACY + "\n" + TABLE_NOTES_RULE + "\n"
+            "advisory. Offer the report_sentence as a draft.\n"
+            + PRIVACY
+            + "\n"
+            + TABLE_NOTES_RULE
+            + "\n"
             "NEXT ACTION: offer a bar figure of the proportions or a related comparison."
         ),
     )

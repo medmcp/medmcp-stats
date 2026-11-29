@@ -23,7 +23,6 @@ from medmcp_stats.engine.data import output_file, refuses_overwriting_inputs
 from medmcp_stats.tools._common import (
     PRIVACY,
     TABLE_NOTES_RULE,
-    check_output_dir,
     load,
     num,
     p_text,
@@ -54,6 +53,7 @@ class IccResult(TypedDict):
             limits, the band table and its source.
         statistics_path: The forms as CSV.
         caption: Draft methods/results sentence.
+        report_sentence: A results sentence for a manuscript.
         notes: Rows left out and caveats.
         table_notes: How the table was read and how many rows each filter kept.
         questions: Questions for the user before the result is interpreted (a
@@ -70,6 +70,7 @@ class IccResult(TypedDict):
     interpretation: dict[str, object]
     statistics_path: str
     caption: str
+    report_sentence: str
     notes: list[str]
     table_notes: list[str]
     questions: list[str]
@@ -150,7 +151,6 @@ def intraclass_correlation(
     Returns:
         An :class:`IccResult`.
     """
-    check_output_dir(table_path, output_dir)
     rec = recommend_icc(design, definition, mean_of_raters)
     frame = load(table_path, sheet, where)
     data = ratings_table(
@@ -250,6 +250,15 @@ def intraclass_correlation(
         f"{rec.definition}, {rec.unit}) {est:.2f} (95% CI {lo:.2f} to {hi:.2f}), "
         f"computed with pingouin.intraclass_corr."
     )
+    bias_part = (
+        f"; the raters differed systematically (repeated-measures ANOVA {p_text(bias['p_value'])})"
+        if bias["p_value"] < 0.05
+        else ""
+    )
+    sentence = (
+        f"Reliability of {', '.join(names)} on {n} subjects was {rec.form} = {est:.2f} "
+        f"(95% CI {lo:.2f} to {hi:.2f}; {rec.model}, {rec.definition}, {rec.unit}){bias_part}."
+    )
     return IccResult(
         raters=names,
         n_subjects=n,
@@ -260,6 +269,7 @@ def intraclass_correlation(
         interpretation=interpretation,
         statistics_path=statistics_path,
         caption=caption,
+        report_sentence=sentence,
         notes=notes,
         table_notes=table_notes(frame),
         questions=questions(frame),
@@ -276,7 +286,11 @@ def intraclass_correlation(
             "name it as Koo & Li (2016), say it is a convention and give the band of "
             "the CI (interpretation.ci_band), not only of the estimate. The p-value "
             "tests ICC = 0, which says nothing about adequate reliability. Relay every "
-            "note. Quote the caption as a draft.\n" + PRIVACY + "\n" + TABLE_NOTES_RULE + "\n"
+            "note. Quote the caption and the report_sentence as drafts.\n"
+            + PRIVACY
+            + "\n"
+            + TABLE_NOTES_RULE
+            + "\n"
             "NEXT ACTION: offer a Bland-Altman of two raters (agreement, "
             "scale='continuous') to show the size of their differences."
         ),

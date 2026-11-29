@@ -67,6 +67,7 @@ class AgreementResult(TypedDict):
         files: Every written file.
         statistics_path: The statistics as CSV.
         caption: Draft legend or methods sentence.
+        report_sentence: A results sentence for a manuscript.
         notes: How ratings were coded, rows left out, and caveats.
         not_offered: What this tool does not compute, and why.
         table_notes: How the table was read and how many rows each filter kept.
@@ -89,6 +90,7 @@ class AgreementResult(TypedDict):
     files: dict[str, str]
     statistics_path: str
     caption: str
+    report_sentence: str
     notes: list[str]
     not_offered: str
     table_notes: list[str]
@@ -289,6 +291,11 @@ def agreement(
             f"{ba.loa_lower:.3g} to {ba.loa_upper:.3g}{unit}; shaded bands: their 95% CIs."
         )
         n_subjects = n
+        sentence = (
+            f"The mean difference {diff_name} was {ba.bias:.3g}{unit} (95% CI "
+            f"{ba.bias_ci[0]:.3g} to {ba.bias_ci[1]:.3g}), with 95% limits of agreement "
+            f"from {ba.loa_lower:.3g} to {ba.loa_upper:.3g}{unit} (Bland-Altman, n = {n})."
+        )
     else:
         order_used = category_order(wide, scale, order)
         notes.append(f"Categories in order: {order_used}.")
@@ -361,6 +368,13 @@ def agreement(
             f"{_ci_text(head.ci_low, head.ci_high)}; complete agreement in "
             f"{pa.agreed}/{pa.of} ({100 * pa.agreed / pa.of:.1f}%)."
         )
+        p_part = f", {p_text(head.p_value)}" if head.p_value is not None else ""
+        sentence = (
+            f"Agreement between {', '.join(names)} was{weight_text} {head.statistic} = "
+            f"{head.estimate:.2f}{_ci_text(head.ci_low, head.ci_high)}{p_part} on "
+            f"{n_subjects} subjects ('{band}' by Landis & Koch, 1977); all raters agreed "
+            f"in {pa.agreed}/{pa.of} ({100 * pa.agreed / pa.of:.1f}%)."
+        )
 
     stats_frame.insert(0, "raters", " vs ".join(names))
     statistics_path = write_csv(stats_frame, stem.with_name(f"{stem.name}_statistics.csv"))
@@ -380,6 +394,7 @@ def agreement(
         files=files,
         statistics_path=statistics_path,
         caption=caption,
+        report_sentence=sentence,
         notes=notes,
         not_offered=NOT_OFFERED,
         table_notes=table_notes(frame),
@@ -407,7 +422,11 @@ def agreement(
             "figures. Relay every note. If asked for an ICC, call intraclass_correlation; "
             "for Lin's CCC or Krippendorff's alpha relay not_offered instead of "
             "computing it. Quote "
-            "the caption as a draft.\n" + PRIVACY + "\n" + TABLE_NOTES_RULE + "\n"
+            "the caption and the report_sentence as drafts.\n"
+            + PRIVACY
+            + "\n"
+            + TABLE_NOTES_RULE
+            + "\n"
             "NEXT ACTION: offer agreement in a subgroup (where), or the other "
             "reader pair."
         ),
