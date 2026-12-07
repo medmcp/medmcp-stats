@@ -31,6 +31,7 @@ from medmcp_stats.tools.regression import regress
 from medmcp_stats.tools.reporting import adjust_pvalues, forest_plot
 from medmcp_stats.tools.survival import survival_analysis
 from medmcp_stats.tools.table_one import table_one
+from medmcp_stats.tools.time_varying import cox_time_varying
 
 
 @pytest.fixture
@@ -178,6 +179,76 @@ def test_default_place_names_and_sidecars(
     assert {Path(str(s)) for s in sidecars} == {_outputs.sidecar_path(p) for p in written}
     # The data folder stays as it was.
     assert sorted(p.name for p in (workspace / "study").iterdir()) == ["clinical.csv"]
+
+
+def test_model_extras_go_beside_the_model_with_sidecars(workspace: Path) -> None:
+    """VIF and analysis tables take the model's stem and get their own sidecars."""
+    out = _results(workspace)
+    reg = regress(
+        _table(workspace),
+        outcome="edss",
+        predictors=["age", "sex"],
+        vif=True,
+        analysis_table=True,
+    )
+    assert reg["vif_path"] == str(out / "regression_edss_vif.csv")
+    assert reg["analysis_table_path"] == str(out / "regression_edss_analysis_table.csv")
+    surv = survival_analysis(
+        _table(workspace),
+        duration="days",
+        event="status",
+        covariates=["age", "edss"],
+        vif=True,
+        analysis_table=True,
+    )
+    assert surv["vif_path"] == str(out / "km_days_vif.csv")
+    assert surv["analysis_table_path"] == str(out / "km_days_analysis_table.csv")
+    extras = [
+        ("regress", reg["sidecar_paths"], [reg["vif_path"], reg["analysis_table_path"]]),
+        (
+            "survival_analysis",
+            surv["sidecar_paths"],
+            [surv["vif_path"], surv["analysis_table_path"]],
+        ),
+    ]
+    for tool, sidecar_paths, paths in extras:
+        for path in map(str, paths):
+            assert str(_outputs.sidecar_path(path)) in sidecar_paths
+            record = _sidecar(path)
+            assert record["GeneratedBy"][0]["Tool"] == tool  # type: ignore[index]
+            assert record["Parameters"]["vif"] is True  # type: ignore[index]
+
+
+def test_cox_time_varying_default_place_and_sidecars(workspace: Path) -> None:
+    """Both input tables are the sources; every CSV has a sidecar."""
+    periods = workspace / "study" / "therapy.csv"
+    pd.DataFrame({"patient_id": ["P001", "P004", "P010"], "from": [10, 50, 200]}).to_csv(
+        periods, index=False
+    )
+    res = cox_time_varying(
+        _table(workspace),
+        subject="patient_id",
+        event="status",
+        duration="days",
+        periods_path=periods,
+        period_start="from",
+        covariates=["edss"],
+        vif=True,
+    )
+    out = _results(workspace)
+    assert res["cox_path"] == str(out / "cox_time_varying.csv")
+    assert res["intervals_path"] == str(out / "cox_time_varying_intervals.csv")
+    assert res["vif_path"] == str(out / "cox_time_varying_vif.csv")
+    written = [str(p) for p in (res["cox_path"], res["intervals_path"], res["vif_path"])]
+    assert res["sidecar_paths"] == [str(_outputs.sidecar_path(p)) for p in written]
+    for path in written:
+        record = _sidecar(path)
+        assert record["Sources"] == [str(_table(workspace)), str(periods)]
+        assert record["GeneratedBy"][0]["Tool"] == "cox_time_varying"  # type: ignore[index]
+    assert sorted(p.name for p in (workspace / "study").iterdir()) == [
+        "clinical.csv",
+        "therapy.csv",
+    ]
 
 
 def test_named_output_dir_is_used_as_is(workspace: Path) -> None:

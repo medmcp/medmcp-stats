@@ -5,11 +5,13 @@ Hazard ratios, their confidence intervals and p-values come from
 term is lifelines' ``proportional_hazard_test`` (scaled Schoenfeld residuals,
 rank-transformed time). The rows are the ones :func:`survival_data` prepared, so
 the event and censoring are derived the same way as for the Kaplan-Meier curve.
+Variance inflation factors (optional) come from statsmodels on the same design.
 """
 
 from __future__ import annotations
 
 import warnings
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 from typing import cast
 
@@ -17,10 +19,11 @@ import pandas as pd
 from lifelines import CoxPHFitter
 from lifelines.statistics import proportional_hazard_test
 
-from medmcp_stats.engine.data import natural_order
+from medmcp_stats.engine.collinearity import vif_notes, vif_table
+from medmcp_stats.engine.data import as_category, reference_first
 
 # Rule of thumb for a Cox model: about ten events per estimated coefficient.
-_EVENTS_PER_TERM = 10
+EVENTS_PER_TERM = 10
 
 
 @dataclass
@@ -31,11 +34,110 @@ class CoxFit:
     n: int
     events: int
     terms: list[str]
+    rows: pd.Index
+    vif: pd.DataFrame | None = None
     notes: list[str] = field(default_factory=lambda: [])
 
 
+@dataclass
+class Design:
+    """Model columns: numeric as they are, categories as indicators."""
+
+    columns: pd.DataFrame
+    terms: list[str]
+    categorical: list[str]
+    notes: list[str]
+    multilevel: bool = False
+
+
+def design_matrix(frame: pd.DataFrame, reference: Mapping[str, str] | None = None) -> Design:
+    """Numeric columns as they are; other columns as indicators against a reference level.
+
+    The reference level is the user's (``reference``) or else the first level in
+    natural order. A column with a single value is left out (named in the notes).
+    """
+    parts: list[pd.DataFrame] = []
+    terms: list[str] = []
+    categorical: list[str] = []
+    notes: list[str] = []
+    multilevel = False
+    for column in frame.columns:
+        series = cast("pd.Series", frame[column])
+        if pd.api.types.is_numeric_dtype(series) and column not in (reference or {}):
+            parts.append(series.astype(float).to_frame(str(column)))
+            terms.append(str(column))
+            continue
+        labels = as_category(series).astype(str)
+        levels = reference_first(labels.tolist(), str(column), reference or {})
+        if len(levels) < 2:
+            notes.append(f"{column} has a single value ({levels[0]}) and is left out.")
+            continue
+        dummies = pd.get_dummies(
+            pd.Categorical(labels, categories=levels),
+            prefix=str(column),
+            prefix_sep=": ",
+            drop_first=True,
+            dtype=float,
+        )
+        dummies.index = frame.index
+        parts.append(dummies)
+        terms += [str(c) for c in dummies.columns]
+        categorical.append(str(column))
+        multilevel = multilevel or len(levels) > 2
+        notes.append(f"Reference level of {column}: {levels[0]}.")
+    columns = pd.concat(parts, axis=1) if parts else pd.DataFrame(index=frame.index)
+    return Design(
+        columns=columns,
+        terms=terms,
+        categorical=categorical,
+        notes=notes,
+        multilevel=multilevel,
+    )
+
+
+def hazard_table(summary: pd.DataFrame, alpha: float) -> list[dict[str, object]]:
+    """Per term: hazard ratio with CI, coefficient and p-value, read from lifelines."""
+    level = f"{round(100 * (1 - alpha))}%"
+    return [
+        {
+            "covariate": str(term),
+            "hazard_ratio": float(summary.loc[term, "exp(coef)"]),
+            "ci_low": float(summary.loc[term, f"exp(coef) lower {level}"]),
+            "ci_high": float(summary.loc[term, f"exp(coef) upper {level}"]),
+            "coef": float(summary.loc[term, "coef"]),
+            "se": float(summary.loc[term, "se(coef)"]),
+            "p_value": float(summary.loc[term, "p"]),
+        }
+        for term in summary.index
+    ]
+
+
+def lifelines_warnings(caught: list[warnings.WarningMessage]) -> list[str]:
+    """Only the library's own warnings (convergence, boundary, singular fit)."""
+    own = [w for w in caught if w.category.__module__.startswith("lifelines")]
+    return [
+        f"lifelines warned: {m[:300]}" for m in dict.fromkeys(str(w.message).strip() for w in own)
+    ]
+
+
+def events_note(events: int, terms: int) -> list[str]:
+    """The ten-events-per-coefficient rule of thumb."""
+    if events < EVENTS_PER_TERM * terms:
+        return [
+            f"Only {events} events for {terms} coefficients (fewer than "
+            f"{EVENTS_PER_TERM} per coefficient); the hazard ratios may be unstable."
+        ]
+    return []
+
+
 def fit_cox(
-    data: pd.DataFrame, *, covariates: list[str], group: str | None = None, alpha: float = 0.05
+    data: pd.DataFrame,
+    *,
+    covariates: list[str],
+    group: str | None = None,
+    reference: Mapping[str, str] | None = None,
+    vif: bool = False,
+    alpha: float = 0.05,
 ) -> CoxFit:
     """Fit a Cox model of ``dur``/``ev`` on the group (``grp``) and *covariates*.
 
@@ -43,8 +145,10 @@ def fit_cox(
         data: Rows from :func:`survival_data` with ``dur``, ``ev``, optionally
             ``grp``, and one column per covariate.
         covariates: Covariate columns of *data*. Numeric columns enter as they
-            are; other columns as indicators against their first level.
+            are; other columns as indicators against their reference level.
         group: Name of the grouping column, used to label ``grp``.
+        reference: Reference level per categorical column (else the first level).
+        vif: Also compute variance inflation factors of the terms.
         alpha: 1 - confidence level of the intervals.
 
     Returns:
@@ -73,69 +177,39 @@ def fit_cox(
     if frame.empty:
         raise ValueError("no complete rows for the Cox model")
 
-    parts: list[pd.DataFrame] = [cast("pd.DataFrame", frame[["dur", "ev"]])]
-    terms: list[str] = []
-    for column in [c for c in frame.columns if c not in ("dur", "ev")]:
-        series = cast("pd.Series", frame[column])
-        if pd.api.types.is_numeric_dtype(series):
-            parts.append(series.astype(float).to_frame(column))
-            terms.append(column)
-            continue
-        levels = natural_order(series.astype(str).tolist())
-        if len(levels) < 2:
-            notes.append(f"{column} has a single value ({levels[0]}) and is left out.")
-            continue
-        dummies = pd.get_dummies(
-            pd.Categorical(series.astype(str), categories=levels),
-            prefix=column,
-            prefix_sep=": ",
-            drop_first=True,
-            dtype=float,
-        )
-        dummies.index = frame.index
-        parts.append(dummies)
-        terms += [str(c) for c in dummies.columns]
-        notes.append(f"Reference level of {column}: {levels[0]}.")
-    design = pd.concat(parts, axis=1)
-    if not terms:
+    built = design_matrix(frame.drop(columns=["dur", "ev"]), reference)
+    notes += built.notes
+    if not built.terms:
         raise ValueError("no covariate with more than one value")
+    design = pd.concat([frame[["dur", "ev"]], built.columns], axis=1)
 
     with warnings.catch_warnings(record=True) as caught:
         warnings.simplefilter("always")
         cph = CoxPHFitter(alpha=alpha).fit(design, duration_col="dur", event_col="ev")
         ph = proportional_hazard_test(cph, design, time_transform="rank").summary
-    # Only the library's own warnings (convergence, boundary, singular fit).
-    own = [w for w in caught if w.category.__module__.startswith("lifelines")]
-    for message in dict.fromkeys(str(w.message).strip() for w in own):
-        notes.append(f"lifelines warned: {message[:300]}")
-    summary = cast("pd.DataFrame", cph.summary)
+    notes += lifelines_warnings(caught)
     ph_p = {str(k): float(v) for k, v in cast("pd.Series", ph["p"]).items()}
-    level = f"{round(100 * (1 - alpha))}%"
-    rows: list[dict[str, object]] = []
-    for term in summary.index:
-        rows.append(
-            {
-                "covariate": str(term),
-                "hazard_ratio": float(summary.loc[term, "exp(coef)"]),
-                "ci_low": float(summary.loc[term, f"exp(coef) lower {level}"]),
-                "ci_high": float(summary.loc[term, f"exp(coef) upper {level}"]),
-                "coef": float(summary.loc[term, "coef"]),
-                "p_value": float(summary.loc[term, "p"]),
-                "ph_test_p": ph_p.get(str(term), float("nan")),
-            }
-        )
+    rows = hazard_table(cast("pd.DataFrame", cph.summary), alpha)
+    for row in rows:
+        row["ph_test_p"] = ph_p.get(str(row["covariate"]), float("nan"))
     events = int(design["ev"].sum())
-    if events < _EVENTS_PER_TERM * len(terms):
-        notes.append(
-            f"Only {events} events for {len(terms)} coefficients (fewer than "
-            f"{_EVENTS_PER_TERM} per coefficient); the hazard ratios may be unstable."
-        )
+    notes += events_note(events, len(built.terms))
     violated = [str(r["covariate"]) for r in rows if cast("float", r["ph_test_p"]) < 0.05]
     if violated:
         notes.append(
             "The proportional-hazards test is significant (p < 0.05) for "
             f"{', '.join(violated)}: the hazard ratio may change over time."
         )
+    vifs: pd.DataFrame | None = None
+    if vif:
+        vifs = vif_table(built.columns)
+        notes += vif_notes(vifs, multilevel=built.multilevel)
     return CoxFit(
-        summary=pd.DataFrame(rows), n=len(design), events=events, terms=terms, notes=notes
+        summary=pd.DataFrame(rows),
+        n=len(design),
+        events=events,
+        terms=built.terms,
+        rows=frame.index,
+        vif=vifs,
+        notes=notes,
     )

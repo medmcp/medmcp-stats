@@ -31,6 +31,7 @@ from medmcp_stats.tools.regression import regress
 from medmcp_stats.tools.reporting import adjust_pvalues, forest_plot
 from medmcp_stats.tools.survival import survival_analysis
 from medmcp_stats.tools.table_one import table_one
+from medmcp_stats.tools.time_varying import cox_time_varying
 
 mcp = FastMCP("medmcp-stats")
 
@@ -88,6 +89,7 @@ mcp.add_tool(regress, **_effect("writes_new"))  # regression_<outcome>.csv
 mcp.add_tool(make_figure, **_effect("writes_new"))  # figures + .plot.json recipe
 mcp.add_tool(restyle_figure, **_effect("writes_new", idempotent=False))  # <stem>_v<N> + recipe
 mcp.add_tool(survival_analysis, **_effect("writes_new"))  # curve + summary CSV
+mcp.add_tool(cox_time_varying, **_effect("writes_new"))  # cox_time_varying[_intervals|_vif].csv
 mcp.add_tool(impute, **_effect("writes_new"))  # <table>_imputed.csv
 mcp.add_tool(adjust_pvalues, **_effect("writes_new"))  # <table>_<method>.csv
 mcp.add_tool(forest_plot, **_effect("writes_new"))  # <table>_forest figures

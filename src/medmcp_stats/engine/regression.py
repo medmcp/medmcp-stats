@@ -2,7 +2,8 @@
 
 Linear (OLS), logistic, ordinal (the usual choice for an ordinal score such as
 EDSS) and linear mixed-effects models (repeated measures, a random intercept per
-subject). Categorical predictors are treatment-coded against their first level;
+subject). Categorical predictors are treatment-coded against their first level
+(or the reference level the user names); variance inflation factors on request;
 the ordinal cut-points and the mixed model's variance terms are not reported.
 Every coefficient, standard error, p-value, confidence interval and fit statistic
 is read from the fitted statsmodels result.
@@ -12,6 +13,7 @@ from __future__ import annotations
 
 import re
 import warnings
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 from typing import Literal, cast
 
@@ -19,7 +21,14 @@ import pandas as pd
 import statsmodels.formula.api as smf
 from statsmodels.miscmodels.ordinal_model import OrderedModel
 
-from medmcp_stats.engine.data import as_category, natural_order, numeric, resolve_column
+from medmcp_stats.engine.collinearity import vif_notes, vif_table
+from medmcp_stats.engine.data import (
+    as_category,
+    natural_order,
+    numeric,
+    reference_first,
+    resolve_column,
+)
 
 RegressionModel = Literal["ols", "logistic", "ordinal", "mixedlm"]
 
@@ -43,6 +52,9 @@ class RegressionFit:
     predictors: list[str]
     n: int
     fit: dict[str, float | None]
+    rows: pd.Index
+    outcome_coded: pd.Series | None = None
+    vif: pd.DataFrame | None = None
     notes: list[str] = field(default_factory=lambda: [])
 
 
@@ -105,6 +117,8 @@ def fit_regression(
     model: RegressionModel = "ols",
     subject: str | None = None,
     positive: str | None = None,
+    reference: Mapping[str, str] | None = None,
+    vif: bool = False,
 ) -> RegressionFit:
     """Fit a regression of ``outcome`` on ``predictors``.
 
@@ -118,6 +132,9 @@ def fit_regression(
         subject: Subject id column for ``mixedlm``.
         positive: For ``logistic``: the outcome value coded 1 (default: the
             second of the two values in sorted order).
+        reference: Reference level per categorical predictor (resolved column
+            names); a numeric predictor named here enters as a category.
+        vif: Also compute variance inflation factors of the terms.
 
     Returns:
         A :class:`RegressionFit`.
@@ -165,7 +182,7 @@ def fit_regression(
     categorical: list[str] = []
     for column in pred_cols:
         series = cast("pd.Series", frame[column])
-        if pd.api.types.is_numeric_dtype(series):
+        if pd.api.types.is_numeric_dtype(series) and column not in (reference or {}):
             data[safe[column]] = series
         else:
             data[safe[column]] = as_category(series)
@@ -180,10 +197,12 @@ def fit_regression(
         notes.append(f"{before - len(data)} of {before} rows left out: a missing value in {where}.")
     if data.empty:
         raise ValueError("no complete rows for this model")
+    multilevel = False
     for column in categorical:
-        levels = natural_order(data[safe[column]].tolist())
+        levels = reference_first(data[safe[column]].tolist(), column, reference or {})
         data[safe[column]] = pd.Categorical(data[safe[column]], categories=levels)
         notes.append(f"Reference level of {column}: {levels[0]}.")
+        multilevel = multilevel or len(levels) > 2
 
     terms = " + ".join(f"C({safe[p]})" if p in categorical else safe[p] for p in pred_cols)
     formula = f"{safe[out_col]} ~ {terms}"
@@ -208,6 +227,15 @@ def fit_regression(
     inverse = {placeholder: original for original, placeholder in safe.items()}
     coefficients = _coef_table(result)
     coefficients["term"] = [_relabel(str(t), inverse) for t in coefficients["term"]]
+    vifs: pd.DataFrame | None = None
+    if vif:
+        model_obj = result.model  # type: ignore[attr-defined]
+        names = [str(n) for n in model_obj.exog_names]
+        exog = pd.DataFrame(model_obj.exog, columns=pd.Index(names))
+        exog = exog.drop(columns=[n for n in names if n == "Intercept"])
+        vifs = vif_table(exog)
+        vifs["term"] = [_relabel(str(t), inverse) for t in vifs["term"]]
+        notes += vif_notes(vifs, multilevel=multilevel)
     return RegressionFit(
         coefficients=coefficients,
         model=model,
@@ -215,5 +243,8 @@ def fit_regression(
         predictors=pred_cols,
         n=len(data),
         fit=_fit_statistics(result, model),
+        rows=data.index,
+        outcome_coded=cast("pd.Series", data[safe[out_col]]) if model == "logistic" else None,
+        vif=vifs,
         notes=notes,
     )

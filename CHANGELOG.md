@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- `cox_time_varying` fits a Cox model with time-varying covariates (lifelines `CoxTimeVaryingFitter`) from a start/stop table, or from one row per subject plus a table of treatment periods. Before, a treatment started during follow-up could only enter as a fixed yes/no.
+- `regress`, `survival_analysis` and `cox_time_varying` take `reference` (the reference level per category, e.g. `{"diagnosis": "HC"}`). Before, the first level in sort order was always the reference.
+- `regress`, `survival_analysis` and `cox_time_varying` give variance inflation factors with `vif=True` (statsmodels). Before, collinearity was not reported.
+- `regress` and `survival_analysis` write the rows the model used with `analysis_table=True`. Before, which rows entered a model was only a count.
+- The Cox table has the standard error of each coefficient (`se`). Before, only the coefficient and its CI.
+
 ## [0.2.0] - 2026-12-09
 
 ### Changed

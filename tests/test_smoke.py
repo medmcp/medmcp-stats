@@ -16,6 +16,7 @@ EXPECTED_TOOLS = {
     "make_figure",
     "restyle_figure",
     "survival_analysis",
+    "cox_time_varying",
     "impute",
     "adjust_pvalues",
     "forest_plot",

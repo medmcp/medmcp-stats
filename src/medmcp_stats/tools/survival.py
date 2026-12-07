@@ -3,12 +3,20 @@
 from __future__ import annotations
 
 from pathlib import Path
-from typing import TypedDict
+from typing import TypedDict, cast
+
+import pandas as pd
 
 from medmcp_stats.engine.cox import fit_cox
-from medmcp_stats.engine.data import output_file, refuses_overwriting_inputs
+from medmcp_stats.engine.data import (
+    output_file,
+    refuses_overwriting_inputs,
+    resolve_column,
+    resolve_reference,
+)
 from medmcp_stats.engine.survival import fit_survival, plot_survival, survival_data
 from medmcp_stats.tools._common import (
+    ANALYSIS_TABLE_RULE,
     PRIVACY,
     TABLE_NOTES_RULE,
     load,
@@ -18,6 +26,7 @@ from medmcp_stats.tools._common import (
     records,
     sidecars,
     table_notes,
+    write_analysis_table,
     write_csv,
 )
 
@@ -40,7 +49,12 @@ class SurvivalResult(TypedDict):
         cox: The Cox model (None unless requested): n, events, and per term the
             hazard ratio with its 95% CI, p-value and proportional-hazards test p.
         cox_path: The Cox table as CSV (``covariate, hazard_ratio, ci_low,
-            ci_high, coef, p_value, ph_test_p``), readable by ``forest_plot``.
+            ci_high, coef, se, p_value, ph_test_p``), readable by ``forest_plot``.
+        vif: Variance inflation factor per Cox term (None unless ``vif``).
+        vif_path: The VIFs as CSV (``term, vif``).
+        analysis_table_path: The rows the model used with all their columns plus
+            ``analysis_time`` and ``analysis_event`` (0/1), as CSV (None unless
+            ``analysis_table``).
         sidecar_paths: The ``.json`` sidecar of each written file (sources and settings).
         notes: How events and censoring were derived, which rows were left out,
             reference levels and Cox caveats.
@@ -62,6 +76,9 @@ class SurvivalResult(TypedDict):
     caption: str
     cox: dict[str, object] | None
     cox_path: str | None
+    vif: list[dict[str, object]] | None
+    vif_path: str | None
+    analysis_table_path: str | None
     sidecar_paths: list[str]
     notes: list[str]
     table_notes: list[str]
@@ -79,6 +96,9 @@ def survival_analysis(
     groups: str | None = None,
     covariates: list[str] | None = None,
     cox: bool = False,
+    reference: dict[str, str] | None = None,
+    vif: bool = False,
+    analysis_table: bool = False,
     where: list[str] | None = None,
     sheet: str | None = None,
     time_unit: str = "days",
@@ -99,10 +119,15 @@ def survival_analysis(
 
     For hazard ratios ("adjusted for age", "hazard ratio of MGMT") a Cox
     proportional-hazards model is fitted on the same rows when ``covariates`` are
-    given or ``cox=True``: the ``groups`` column (against its first level) and the
-    covariates (numeric as they are, text against its first level). Each hazard
-    ratio comes with lifelines' proportional-hazards test. All estimates from
-    lifelines.
+    given or ``cox=True``: the ``groups`` column and the covariates (numeric as
+    they are, text against its first level, or the level named in ``reference``,
+    e.g. ``{"ms_type": "RRMS"}``). Each hazard ratio comes with lifelines'
+    proportional-hazards test. ``vif=True`` adds variance inflation factors of
+    the terms (collinearity, statsmodels). ``analysis_table=True`` writes the rows
+    the model used. A log-transformed covariate (log lesion volume) or a time
+    computed from dates is made first with medmcp-cohort ``transform_table``
+    (``derive``). For a treatment that starts during follow-up use
+    ``cox_time_varying``. All estimates from lifelines.
 
     Args:
         table_path: Absolute path to the table.
@@ -115,6 +140,12 @@ def survival_analysis(
             the Cox model).
         covariates: Columns to adjust for in a Cox model (implies ``cox``).
         cox: Fit a Cox model even without covariates (hazard ratio of ``groups``).
+        reference: Reference level per categorical column of the Cox model,
+            e.g. ``{"ms_type": "RRMS"}``; a numeric column named here is treated
+            as a category.
+        vif: Add variance inflation factors of the Cox terms.
+        analysis_table: Write the rows used (all columns plus the derived time
+            and event) as CSV.
         where: Row filters, e.g. ``["MGMT in Methylated, Unmethylated"]``.
             Operators: == != < <= > >=, in, startswith, endswith, contains,
             matches (regex); ``not ...``; ``i`` prefix ignores case; is missing.
@@ -124,8 +155,9 @@ def survival_analysis(
         output_dir: A folder the user asked for, used as is. Leave empty for
             ``results/medmcp/stats/`` in the workspace.
         filename: Output file stem the user asked for (default
-            ``km_<duration>[_by_<groups>]``); the summary and Cox tables add
-            ``_summary.csv`` and ``_cox.csv`` to it.
+            ``km_<duration>[_by_<groups>]``); the summary, Cox, VIF and analysis
+            tables add ``_summary.csv``, ``_cox.csv``, ``_vif.csv`` and
+            ``_analysis_table.csv`` to it.
 
     Returns:
         A :class:`SurvivalResult`.
@@ -148,10 +180,25 @@ def survival_analysis(
     summary_path = write_csv(fit.summary, stem.with_name(f"{stem.name}_summary.csv"))
     cox_result: dict[str, object] | None = None
     cox_path: str | None = None
+    vif_rows: list[dict[str, object]] | None = None
+    vif_path: str | None = None
+    used = data.index
+    if vif and not (cox or covariates):
+        raise ValueError("vif needs a Cox model: give covariates or cox=True")
     if cox or covariates:
         covs = [str(c) for c in data.columns if c not in ("dur", "ev", "grp")]
-        cox_fit = fit_cox(data, covariates=covs, group=groups)
+        cox_fit = fit_cox(
+            data,
+            covariates=covs,
+            group=resolve_column(frame, groups) if groups else None,
+            reference=resolve_reference(frame, reference),
+            vif=vif,
+        )
         notes += cox_fit.notes
+        used = cox_fit.rows
+        if cox_fit.vif is not None:
+            vif_rows = records(cox_fit.vif, 3)
+            vif_path = write_csv(cox_fit.vif, stem.with_name(f"{stem.name}_vif.csv"))
         cox_path = write_csv(cox_fit.summary, stem.with_name(f"{stem.name}_cox.csv"))
         terms = records(cox_fit.summary, 4)
         for row, p, ph in zip(
@@ -164,8 +211,19 @@ def survival_analysis(
             row["p_text"] = p_text(float(p))
             row["ph_test_p"] = num(ph, 4)
         cox_result = {"n": cox_fit.n, "events": cox_fit.events, "terms": terms}
+    analysis_path: str | None = None
+    if analysis_table:
+        analysis_path = write_analysis_table(
+            frame,
+            used,
+            {
+                "analysis_time": cast("pd.Series", data["dur"]),
+                "analysis_event": cast("pd.Series", data["ev"]).astype(int),
+            },
+            stem.with_name(f"{stem.name}_analysis_table.csv"),
+        )
     sidecar_paths = sidecars(
-        [files["png"], summary_path, cox_path],
+        [files["png"], summary_path, cox_path, vif_path, analysis_path],
         tool="survival_analysis",
         sources=[table_path],
         parameters={
@@ -175,6 +233,9 @@ def survival_analysis(
             "censor_duration": censor_duration,
             "groups": groups,
             "covariates": covariates,
+            "reference": reference,
+            "vif": vif,
+            "analysis_table": analysis_table,
             "cox": bool(cox or covariates),
             "where": where,
             "sheet": sheet,
@@ -202,6 +263,9 @@ def survival_analysis(
         caption=caption,
         cox=cox_result,
         cox_path=cox_path,
+        vif=vif_rows,
+        vif_path=vif_path,
+        analysis_table_path=analysis_path,
         sidecar_paths=sidecar_paths,
         notes=notes,
         table_notes=table_notes(frame),
@@ -219,7 +283,15 @@ def survival_analysis(
             "with 95% CI and p_text, read as the multiplicative change in the hazard "
             "(per unit, or against the reference level), holding the other terms fixed. "
             "Relay the notes about events per coefficient and the proportional-hazards "
-            "test.\n" + PRIVACY + "\n" + TABLE_NOTES_RULE + "\n"
+            "test.\n"
+            "If vif is present: give the VIF per term and relay the notes on it; a "
+            "threshold (5 or 10) is a convention, not a test.\n"
+            + ANALYSIS_TABLE_RULE
+            + "\n"
+            + PRIVACY
+            + "\n"
+            + TABLE_NOTES_RULE
+            + "\n"
             "NEXT ACTION: offer a different grouping, restricting the rows, a Cox model "
             "adjusting for covariates, or a forest plot of the hazard ratios "
             "(forest_plot on cox_path)."
