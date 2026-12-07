@@ -6,7 +6,8 @@ description: >
   wants corrected, proportions or an effect size for a sample size):
   describe the data and its missingness, frequencies (value counts, top N),
   Table 1, compare groups, correlate,
-  regression (linear, logistic, ordinal, mixed), survival (Kaplan-Meier, Cox),
+  regression (linear, logistic, ordinal, mixed), survival (Kaplan-Meier, Cox,
+  time-varying Cox), collinearity (VIF),
   imputation, multiple-testing correction, forest plots, sample size, diagnostic
   accuracy (sensitivity, specificity, ROC/AUC), inter-reader agreement (kappa,
   Bland-Altman, ICC), and journal-quality figures that
@@ -112,6 +113,21 @@ on the paths a tool returns (`csv_path`, `coefficients_path`, `spec_path`,
      censored rows keep their follow-up time in another column, `censor_duration`.
      It draws the Kaplan-Meier curve; never substitute another plot for it. Never
      use `regress` on a survival time when some patients are censored.
+   - A covariate that changes during follow-up (a therapy started after baseline,
+     "high-efficacy therapy as a time-varying covariate") → `cox_time_varying`:
+     a start/stop table as it is, or the per-subject table with `duration` plus
+     the treatment-period table (`periods_path`, `period_start`, `period_stop`).
+     Never code such a treatment as a fixed yes/no in `survival_analysis`
+     (immortal time bias); offer that only as the comparison the user asks for.
+   - Reference level of a category ("against healthy controls", "RRMS as
+     reference") → `reference={"diagnosis": "HC"}` in `regress`,
+     `survival_analysis` or `cox_time_varying`; never rename values to change the
+     order. Collinearity of covariates → `vif=True` (variance inflation factors);
+     5 or 10 are conventions, not tests. The rows a model used, for a supplement →
+     `analysis_table=True`.
+   - A variable that must be computed first (log lesion volume, yearly percent
+     change, years between two dates) → medmcp-cohort `transform_table`
+     (`derive`), then the model on its CSV; these tools do not transform columns.
    - Missing values → `impute` only when the user agrees; then pass its
      `imputed_path` as `table_path` and say the analysis used imputed values.
 4. **Plot.** Call `make_figure`. Match the figure to the test: group comparison →

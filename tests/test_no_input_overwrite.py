@@ -30,6 +30,7 @@ from medmcp_stats.tools.regression import regress
 from medmcp_stats.tools.reporting import adjust_pvalues, forest_plot
 from medmcp_stats.tools.survival import survival_analysis
 from medmcp_stats.tools.table_one import table_one
+from medmcp_stats.tools.time_varying import cox_time_varying
 
 REFUSAL = "input of this call|folder of the table"
 Call = Callable[[Path, Path], object]
@@ -57,6 +58,13 @@ def _cohort() -> pd.DataFrame:
             "rater_c": np.clip(reader_a + rng.integers(-1, 2, n), 1, 3),
         }
     )
+
+
+def _intervals() -> pd.DataFrame:
+    frame = _cohort()
+    frame["t0"] = 0
+    frame["t1"] = frame["days"]
+    return frame
 
 
 def _coefficients() -> pd.DataFrame:
@@ -129,6 +137,20 @@ CASES: list[tuple[str, Callable[[], pd.DataFrame], Call, bool]] = [
         _cohort,
         lambda t, o: survival_analysis(
             t, duration="days", event="status", filename="r", output_dir=o
+        ),
+        True,
+    ),
+    (
+        "cox_time_varying",
+        _intervals,
+        lambda t, o: cox_time_varying(
+            t,
+            subject="subject",
+            event="status",
+            start="t0",
+            stop="t1",
+            covariates=["age"],
+            output_dir=o,
         ),
         True,
     ),

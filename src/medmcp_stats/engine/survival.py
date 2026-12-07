@@ -57,7 +57,7 @@ def _text(value: object) -> str | None:
     return None if pd.isna(cast("float", value)) else category_label(value).strip()
 
 
-def _event_indicator(
+def event_indicator(
     series: pd.Series, event_values: list[str] | None
 ) -> tuple[pd.Series, list[str]]:
     """1 = event, 0 = censored, NaN = unknown."""
@@ -136,13 +136,15 @@ def survival_data(
 ) -> tuple[pd.DataFrame, list[str]]:
     """Rows as ``dur``, ``ev`` (and ``grp``); rows without a usable time are left out.
 
+    The rows keep the index of *frame*.
+
     For a censored row (no event), ``censor_duration`` is used when it has a value,
     else ``duration``. Covariates (for a Cox model) are carried along under their
     column names; a missing covariate does not drop the row here.
     """
     dur_col = resolve_column(frame, duration)
     ev_col = resolve_column(frame, event)
-    ev, notes = _event_indicator(cast("pd.Series", frame[ev_col]), event_values)
+    ev, notes = event_indicator(cast("pd.Series", frame[ev_col]), event_values)
     dur = cast("pd.Series", pd.to_numeric(frame[dur_col], errors="coerce"))
     if censor_duration:
         cen = cast(
@@ -182,7 +184,9 @@ def survival_data(
         )
     if data.empty:
         raise ValueError("no rows with a usable time and event")
-    return data.reset_index(drop=True), notes
+    # The index stays the table's, so the rows used can be written out with all
+    # their columns (``analysis_table``).
+    return data, notes
 
 
 def _num(value: object) -> float | None:

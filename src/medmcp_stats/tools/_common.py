@@ -119,3 +119,27 @@ def sidecars(
         _outputs.write_sidecar(path, stack=STACK, tool=tool, sources=srcs, parameters=params)
         written.append(str(target))
     return written
+
+
+def write_analysis_table(
+    frame: pd.DataFrame,
+    rows: pd.Index,
+    derived: dict[str, pd.Series],
+    path: Path,
+) -> str:
+    """Write the rows a model used, with all their columns and the derived ones.
+
+    The subject-level table behind a result (one row per patient or interval), for
+    the paper's supplement or a re-analysis; it holds patient-level values, so it is
+    written to the workspace and never shown in the answer.
+    """
+    table = frame.loc[rows].copy()
+    for name, values in derived.items():
+        table[name] = values.loc[rows]
+    return write_csv(table, path)
+
+
+ANALYSIS_TABLE_RULE = (
+    "If analysis_table_path is set, name the file as the table of the rows the model "
+    "used; do not show its rows."
+)

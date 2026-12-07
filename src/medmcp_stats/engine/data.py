@@ -17,7 +17,7 @@ import io
 import os
 import re
 from collections import Counter
-from collections.abc import Callable, Iterator, Sequence
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from contextvars import ContextVar
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -1278,6 +1278,32 @@ def natural_order(labels: Sequence[object]) -> list[str]:
         return sorted(unique, key=float)
     except ValueError:
         return sorted(unique)
+
+
+def resolve_reference(frame: pd.DataFrame, reference: Mapping[str, str] | None) -> dict[str, str]:
+    """Reference levels keyed by resolved column name (``{"diagnosis": "HC"}``)."""
+    return {resolve_column(frame, k): category_label(v) for k, v in (reference or {}).items()}
+
+
+def reference_first(levels: Sequence[str], column: str, reference: Mapping[str, str]) -> list[str]:
+    """*levels* in natural order, with the user's reference level for *column* first.
+
+    Raises:
+        ValueError: If the reference level is not a value of the column.
+    """
+    ordered = natural_order(levels)
+    if column not in reference:
+        return ordered
+    wanted = reference[column]
+    match = [x for x in ordered if x == wanted] or [
+        x for x in ordered if x.casefold() == wanted.casefold()
+    ]
+    if not match:
+        raise ValueError(
+            f"reference level {wanted!r} is not a value of {column!r} in the rows used; "
+            f"present: {ordered[:20]}"
+        )
+    return [match[0], *[x for x in ordered if x != match[0]]]
 
 
 def check_order(order: Sequence[str] | None, present: Sequence[str], what: str) -> list[str]:
