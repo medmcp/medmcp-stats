@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from pathlib import Path
+from typing import cast
 
 import numpy as np
 import pandas as pd
@@ -131,7 +132,8 @@ def test_separated_level_has_no_hazard_ratio(tmp_path: Path) -> None:
     )
     cox = res["cox"]
     assert cox is not None
-    terms = {t["covariate"]: t for t in cox["terms"]}
+    rows = cast("list[dict[str, object]]", cox["terms"])
+    terms = {str(t["covariate"]): t for t in rows}
     sep = terms["course: RR"]
     assert sep["hazard_ratio"] is None and sep["ci_low"] is None and sep["ci_high"] is None
     assert terms["age"]["hazard_ratio"] is not None
