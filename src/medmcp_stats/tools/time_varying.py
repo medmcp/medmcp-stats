@@ -175,7 +175,7 @@ def cox_time_varying(
         output_dir: A folder the user asked for, used as is. Leave empty for
             ``results/medmcp/stats/`` in the workspace.
         filename: Output file stem the user asked for (default
-            ``cox_time_varying``); the intervals and VIF tables add
+            ``cox_time_varying_<event>``); the intervals and VIF tables add
             ``_intervals.csv`` and ``_vif.csv`` to it.
 
     Returns:
@@ -261,7 +261,7 @@ def cox_time_varying(
         model_terms = [*covs, exposure]
     fit = fit_time_varying(intervals, covariates=model_terms, reference=reference_levels, vif=vif)
     notes += fit.notes
-    stem = output_file(output_dir, filename, "cox_time_varying", "")
+    stem = output_file(output_dir, filename, f"cox_time_varying_{event}", "")
     cox_path = write_csv(fit.summary, stem.with_name(f"{stem.name}.csv"))
     written = intervals.rename(columns={ID: sub_col, START: "start", STOP: "stop", EVENT: "event"})[
         [sub_col, "start", "stop", "event", *model_terms]

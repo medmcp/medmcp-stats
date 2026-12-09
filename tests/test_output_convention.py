@@ -236,9 +236,9 @@ def test_cox_time_varying_default_place_and_sidecars(workspace: Path) -> None:
         vif=True,
     )
     out = _results(workspace)
-    assert res["cox_path"] == str(out / "cox_time_varying.csv")
-    assert res["intervals_path"] == str(out / "cox_time_varying_intervals.csv")
-    assert res["vif_path"] == str(out / "cox_time_varying_vif.csv")
+    assert res["cox_path"] == str(out / "cox_time_varying_status.csv")
+    assert res["intervals_path"] == str(out / "cox_time_varying_status_intervals.csv")
+    assert res["vif_path"] == str(out / "cox_time_varying_status_vif.csv")
     written = [str(p) for p in (res["cox_path"], res["intervals_path"], res["vif_path"])]
     assert res["sidecar_paths"] == [str(_outputs.sidecar_path(p)) for p in written]
     for path in written:
