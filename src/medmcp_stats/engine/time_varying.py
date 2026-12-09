@@ -136,6 +136,12 @@ def intervals_from_periods(
         f"{exposed} of {len(base)} subjects have {exposure} = 1 for part of their "
         "follow-up (built with lifelines to_long_format and add_covariate_to_timeline)."
     )
+    if exposed and len(intervals) == intervals[ID].nunique():
+        notes.append(
+            f"No subject's {exposure} changes during follow-up (every exposure period covers "
+            "the whole follow-up), so the time-varying model equals a Cox model with "
+            f"{exposure} as a fixed covariate; it is not an independent sensitivity analysis."
+        )
     return intervals.reset_index(drop=True), notes
 
 

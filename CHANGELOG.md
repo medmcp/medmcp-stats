@@ -17,6 +17,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `cox_time_varying` notes when no subject's exposure changes during follow-up, so the model equals a fixed covariate. Before, it looked like an independent sensitivity analysis.
 - `survival_analysis` and `cox_time_varying` leave the hazard ratio and CI empty, with a note, for a term whose interval runs from 0 or to infinity (separation). Before, they returned estimates like 6e16, and the agent's turn failed on the number.
 
 ## [0.2.0] - 2026-12-09

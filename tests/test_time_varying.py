@@ -116,6 +116,27 @@ def test_periods_build_the_intervals(tmp_path: Path) -> None:
     assert {str(t["covariate"]) for t in res["terms"]} == {"age", "HET"}
 
 
+def test_exposure_that_never_changes_is_named(tmp_path: Path) -> None:
+    """Periods covering the whole follow-up give no split; the notes say it equals a fixed covariate."""
+    s, _ = _periods(tmp_path)
+    p = tmp_path / "whole.csv"
+    pd.DataFrame({"pid": ["a", "c", "e"], "het_from": [0.0, -2.0, 0.0]}).to_csv(p, index=False)
+    res = cox_time_varying(
+        s,
+        output_dir=tmp_path / "out",
+        subject="pid",
+        event="progressed",
+        event_values=["yes"],
+        duration="years",
+        periods_path=p,
+        period_start="het_from",
+        exposure="HET",
+        covariates=["age"],
+    )
+    assert res["intervals"] == res["subjects"] == 6
+    assert any("equals a Cox model with HET as a fixed covariate" in n for n in res["notes"])
+
+
 def test_one_row_per_subject_with_periods(tmp_path: Path) -> None:
     """A subject twice in the per-subject table is refused."""
     s, p = _periods(tmp_path)
