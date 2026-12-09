@@ -105,3 +105,36 @@ def test_cox_needs_a_term(tmp_path: Path) -> None:
             cox=True,
             output_dir=tmp_path / "out",
         )
+
+
+def test_separated_level_has_no_hazard_ratio(tmp_path: Path) -> None:
+    """A level in which every row has an event gets no estimate and a note, not ~1e16."""
+    rng = np.random.default_rng(5)
+    n = 40
+    course = np.array(["RR"] * 34 + ["PR"] * 6)
+    status = rng.choice([1, 0], n, p=[0.4, 0.6])
+    status[course == "PR"] = 1
+    time = rng.exponential(8.0, n)
+    time[course == "PR"] = rng.uniform(0.1, 0.3, 6)
+    frame = pd.DataFrame(
+        {"time": time, "status": status, "course": course, "age": rng.normal(40, 8, n)}
+    )
+    path = tmp_path / "s.csv"
+    frame.to_csv(path, index=False)
+    res = survival_analysis(
+        path,
+        duration="time",
+        event="status",
+        event_values=["1"],
+        covariates=["course", "age"],
+        output_dir=tmp_path / "out",
+    )
+    cox = res["cox"]
+    assert cox is not None
+    terms = {t["covariate"]: t for t in cox["terms"]}
+    sep = terms["course: RR"]
+    assert sep["hazard_ratio"] is None and sep["ci_low"] is None and sep["ci_high"] is None
+    assert terms["age"]["hazard_ratio"] is not None
+    assert any("No hazard ratio for course: RR" in n for n in res["notes"])
+    written = pd.read_csv(str(res["cox_path"]))
+    assert written.loc[written["covariate"] == "course: RR", "hazard_ratio"].isna().all()

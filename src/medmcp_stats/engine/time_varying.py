@@ -26,7 +26,13 @@ from lifelines import CoxTimeVaryingFitter
 from lifelines.utils import add_covariate_to_timeline, to_long_format
 
 from medmcp_stats.engine.collinearity import vif_notes, vif_table
-from medmcp_stats.engine.cox import design_matrix, events_note, hazard_table, lifelines_warnings
+from medmcp_stats.engine.cox import (
+    design_matrix,
+    events_note,
+    hazard_table,
+    lifelines_warnings,
+    not_estimable_note,
+)
 
 # Internal column names; a user column with one of these names is refused.
 ID, START, STOP, EVENT, TIME = "__id", "__start", "__stop", "__event", "__time"
@@ -181,6 +187,8 @@ def fit_time_varying(
             design, event_col=EVENT, start_col=START, stop_col=STOP, id_col=ID
         )
     notes += lifelines_warnings(caught)
+    table = hazard_table(ctv.summary, alpha)
+    notes += not_estimable_note(table)
     events = int(design[EVENT].sum())
     notes += events_note(events, len(built.terms))
     notes.append(
@@ -192,7 +200,7 @@ def fit_time_varying(
         notes += vif_notes(vifs, multilevel=built.multilevel)
         notes.append("The VIFs are computed on the interval rows.")
     return TimeVaryingFit(
-        summary=pd.DataFrame(hazard_table(ctv.summary, alpha)),
+        summary=pd.DataFrame(table),
         subjects=int(design[ID].nunique()),
         intervals=len(design),
         events=events,

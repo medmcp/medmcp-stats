@@ -10,6 +10,7 @@ Variance inflation factors (optional) come from statsmodels on the same design.
 
 from __future__ import annotations
 
+import math
 import warnings
 from collections.abc import Mapping
 from dataclasses import dataclass, field
@@ -95,20 +96,51 @@ def design_matrix(frame: pd.DataFrame, reference: Mapping[str, str] | None = Non
     )
 
 
+def _estimable(hr: float, low: float, high: float) -> bool:
+    """A hazard ratio whose interval is bounded away from 0 and infinity."""
+    return all(math.isfinite(v) for v in (hr, low, high)) and low > 0
+
+
 def hazard_table(summary: pd.DataFrame, alpha: float) -> list[dict[str, object]]:
-    """Per term: hazard ratio with CI, coefficient and p-value, read from lifelines."""
+    """Per term: hazard ratio with CI, coefficient and p-value, read from lifelines.
+
+    A term whose interval runs from 0 or to infinity (complete or quasi-complete
+    separation, e.g. a level in which every row or no row has an event) has no
+    usable estimate: its hazard ratio and interval are left empty.
+    """
     level = f"{round(100 * (1 - alpha))}%"
+    rows: list[dict[str, object]] = []
+    for term in summary.index:
+        hr = float(summary.loc[term, "exp(coef)"])
+        low = float(summary.loc[term, f"exp(coef) lower {level}"])
+        high = float(summary.loc[term, f"exp(coef) upper {level}"])
+        if not _estimable(hr, low, high):
+            hr = low = high = math.nan
+        rows.append(
+            {
+                "covariate": str(term),
+                "hazard_ratio": hr,
+                "ci_low": low,
+                "ci_high": high,
+                "coef": float(summary.loc[term, "coef"]),
+                "se": float(summary.loc[term, "se(coef)"]),
+                "p_value": float(summary.loc[term, "p"]),
+            }
+        )
+    return rows
+
+
+def not_estimable_note(rows: list[dict[str, object]]) -> list[str]:
+    """Name the terms :func:`hazard_table` left empty and what to do about them."""
+    empty = [str(r["covariate"]) for r in rows if math.isnan(cast("float", r["hazard_ratio"]))]
+    if not empty:
+        return []
     return [
-        {
-            "covariate": str(term),
-            "hazard_ratio": float(summary.loc[term, "exp(coef)"]),
-            "ci_low": float(summary.loc[term, f"exp(coef) lower {level}"]),
-            "ci_high": float(summary.loc[term, f"exp(coef) upper {level}"]),
-            "coef": float(summary.loc[term, "coef"]),
-            "se": float(summary.loc[term, "se(coef)"]),
-            "p_value": float(summary.loc[term, "p"]),
-        }
-        for term in summary.index
+        f"No hazard ratio for {', '.join(empty)}: the confidence interval runs from 0 or to "
+        "infinity, usually because every row or no row in that level has an event, or the "
+        "level has very few rows. Do not report these terms; merge the level with another "
+        "or leave the covariate out, then fit again. The other terms are adjusted for a "
+        "model that is not stable, so report them only after refitting."
     ]
 
 
@@ -192,6 +224,7 @@ def fit_cox(
     rows = hazard_table(cast("pd.DataFrame", cph.summary), alpha)
     for row in rows:
         row["ph_test_p"] = ph_p.get(str(row["covariate"]), float("nan"))
+    notes += not_estimable_note(rows)
     events = int(design["ev"].sum())
     notes += events_note(events, len(built.terms))
     violated = [str(r["covariate"]) for r in rows if cast("float", r["ph_test_p"]) < 0.05]
