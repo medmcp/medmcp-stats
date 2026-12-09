@@ -117,7 +117,7 @@ def test_periods_build_the_intervals(tmp_path: Path) -> None:
 
 
 def test_exposure_that_never_changes_is_named(tmp_path: Path) -> None:
-    """Periods covering the whole follow-up give no split; the notes say it equals a fixed covariate."""
+    """Periods covering the whole follow-up: no split, and a note says so."""
     s, _ = _periods(tmp_path)
     p = tmp_path / "whole.csv"
     pd.DataFrame({"pid": ["a", "c", "e"], "het_from": [0.0, -2.0, 0.0]}).to_csv(p, index=False)
