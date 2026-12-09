@@ -45,19 +45,23 @@ mcp._mcp_server.version = __version__  # pyright: ignore[reportPrivateUsage]
 #
 # - "read_only" only for check_assumptions and correlate, which take no
 #   output_dir and write no file at all. Every other tool is "writes_new": it
-#   writes a CSV, Markdown, figure or figure recipe (power_analysis only when
-#   given output_dir, so it is not read-only either).
-# - No tool is destructive. None deletes anything; each writes
-#   its own results (a default stem such as ``table1``, ``regression_<outcome>``,
-#   or the caller's ``filename``) into output_dir, and re-creating those is not
-#   destructive: the core asks before a call whose output path already exists.
-#   A result never lands on an input: every write checks its final path
-#   against the call's input files (engine.data.writable_output) and refuses
-#   (tests/test_no_input_overwrite.py).
+#   writes a CSV, Markdown, figure or figure recipe, each with a .json sidecar
+#   (power_analysis only when given output_dir, so it is not read-only either).
+# - Where: MedMCP's file convention (_outputs.py, a copy of medmcp-template's).
+#   Without output_dir a tool writes to <workspace>/results/medmcp/stats/; a
+#   folder the caller names is used as is. Names are the tool's default stem
+#   (``table1``, ``regression_<outcome>``, ``<table>_imputed``) or the caller's
+#   ``filename``.
+# - No tool is destructive. None deletes anything; each writes its own results
+#   and re-creating those is not destructive: the core asks before a call whose
+#   output path already exists. A result never lands on an input: every write
+#   checks its final path against the call's input files
+#   (engine.data.writable_output) and refuses (tests/test_no_input_overwrite.py).
 #   restyle_figure writes the next free ``<stem>_v<N>`` beside the figure it restyles.
 # - idempotentHint: True for every tool but restyle_figure. The same call on the
 #   same table writes the same files again (bootstraps are seeded; the imputers
-#   are deterministic); restyle_figure writes one more version each time.
+#   are deterministic; a sidecar only gets a new time); restyle_figure writes one
+#   more version each time.
 # - openWorldHint: False everywhere. The stack reads and writes local files only.
 #
 # No tool takes the user's verbatim reply, so the image label declares no
@@ -73,11 +77,11 @@ def _effect(effect: Effect, *, idempotent: bool = True) -> ToolEffect:
     return kwargs
 
 
-mcp.add_tool(describe_table, **_effect("writes_new"))  # <stem>.csv
-mcp.add_tool(frequencies, **_effect("writes_new"))  # <stem>.csv
+mcp.add_tool(describe_table, **_effect("writes_new"))  # <table>_describe.csv
+mcp.add_tool(frequencies, **_effect("writes_new"))  # frequencies_<columns>.csv
 mcp.add_tool(table_one, **_effect("writes_new"))  # table1[_by_<group>].csv/.md
 mcp.add_tool(check_assumptions, **_effect("read_only"))  # returns its result only
-mcp.add_tool(compare_groups, **_effect("writes_new"))  # results CSV
+mcp.add_tool(compare_groups, **_effect("writes_new"))  # compare_<y>_by_<x>.csv
 mcp.add_tool(correlate, **_effect("read_only"))  # returns its result only
 mcp.add_tool(contingency_test, **_effect("writes_new"))  # contingency_<r>_by_<c>.csv
 mcp.add_tool(regress, **_effect("writes_new"))  # regression_<outcome>.csv
@@ -85,8 +89,8 @@ mcp.add_tool(make_figure, **_effect("writes_new"))  # figures + .plot.json recip
 mcp.add_tool(restyle_figure, **_effect("writes_new", idempotent=False))  # <stem>_v<N> + recipe
 mcp.add_tool(survival_analysis, **_effect("writes_new"))  # curve + summary CSV
 mcp.add_tool(impute, **_effect("writes_new"))  # <table>_imputed.csv
-mcp.add_tool(adjust_pvalues, **_effect("writes_new"))  # results CSV
-mcp.add_tool(forest_plot, **_effect("writes_new"))  # forest_<table> figures
+mcp.add_tool(adjust_pvalues, **_effect("writes_new"))  # <table>_<method>.csv
+mcp.add_tool(forest_plot, **_effect("writes_new"))  # <table>_forest figures
 mcp.add_tool(power_analysis, **_effect("writes_new"))  # power_<design> figure, with output_dir
 mcp.add_tool(diagnostic_performance, **_effect("writes_new"))  # ROC/calibration + CSVs
 mcp.add_tool(agreement, **_effect("writes_new"))  # agreement_* CSVs + figure

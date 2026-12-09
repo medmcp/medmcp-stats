@@ -49,10 +49,15 @@ most common tumour types", "patients per site") is `frequencies`; a test is
 python step (`sort | uniq -c`, `awk`, pandas one-liners) for something a tool here
 does.
 
-**Where results go:** pass `output_dir` = the folder the user named, or a new
-results folder outside the data (e.g. `<workspace>/results/<topic>`). Never write
-into a dataset folder (next to the table, inside `imagesTr/`, a BIDS tree): those
-stay as they were downloaded.
+**Where results go:** leave `output_dir` and `filename` empty unless the user
+named a folder or a file name. Every table and figure then goes to
+`<workspace>/results/medmcp/stats/` (e.g. `table1_by_sex.csv`,
+`regression_EDSS.csv`, `clinical_imputed.csv`, `box_EDSS_by_subtype.png`), each
+with a `.json` sidecar saying which table and settings made it. A folder or name
+the user asked for is used as given. Never pass a dataset folder (next to the
+table, inside `imagesTr/`, a BIDS tree): those stay as they were downloaded. Pass
+on the paths a tool returns (`csv_path`, `coefficients_path`, `spec_path`,
+`imputed_path`, …); never guess a file name.
 
 1. **Find the table and its columns.** Call `describe_table` on a table you have not
    seen yet, straight on the file: do not `cat` it or parse it with Python first. It

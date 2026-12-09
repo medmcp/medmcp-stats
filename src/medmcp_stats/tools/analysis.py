@@ -28,6 +28,7 @@ from medmcp_stats.tools._common import (
     p_text,
     questions,
     records,
+    sidecars,
     table_notes,
     write_csv,
 )
@@ -48,6 +49,7 @@ class DescribeResult(TypedDict):
         columns: Per column (and per group when grouped): type, n, missing,
             unique, summary or level counts.
         summary_path: The overview as CSV.
+        sidecar_paths: The ``.json`` sidecar of the CSV (sources and settings).
         notes: How the groups were formed (rows without a group, rows in two).
         table_notes: How the table was read (header row, decimal commas, empty
             or unnamed columns) and how many rows each filter kept.
@@ -62,6 +64,7 @@ class DescribeResult(TypedDict):
     groups: list[dict[str, object]]
     columns: list[dict[str, object]]
     summary_path: str
+    sidecar_paths: list[str]
     notes: list[str]
     table_notes: list[str]
     questions: list[str]
@@ -133,11 +136,11 @@ def _group_parts(
 @refuses_overwriting_inputs("table_path")
 def describe_table(
     table_path: Path,
-    output_dir: Path,
     where: list[str] | None = None,
     sheet: str | None = None,
     group_by: str | None = None,
     groups: dict[str, str | list[str]] | None = None,
+    output_dir: Path | None = None,
 ) -> DescribeResult:
     """Summarise every column of a CSV/TSV/Excel table: type, missing values, summary.
 
@@ -158,7 +161,6 @@ def describe_table(
 
     Args:
         table_path: Absolute path to the table.
-        output_dir: Workspace directory for the summary CSV.
         where: Row filters (all must hold), e.g. ``["sex == F", "age >= 40",
             "participant_id startswith sub-tbi"]``. Operators: ``== != < <= > >=``,
             ``in`` / ``not in`` (comma list), ``startswith``, ``endswith``,
@@ -169,6 +171,8 @@ def describe_table(
         group_by: Column whose values are the groups.
         groups: Groups defined by filter conditions (label -> condition or list
             of conditions), instead of ``group_by``.
+        output_dir: A folder the user asked for, used as is. Leave empty for
+            ``results/medmcp/stats/`` in the workspace (``<table>_describe.csv``).
 
     Returns:
         A :class:`DescribeResult`.
@@ -179,8 +183,8 @@ def describe_table(
         table = inference.describe_by_group([(label, rows) for label, rows, _ in parts])
     else:
         table = inference.describe_table(frame)
-    stem = f"describe_{Path(table_path).stem}" + (f"_by_{by}" if by else "")
-    dest = output_file(output_dir, None, stem, ".csv")
+    stem = "describe" + (f"_by_{by}" if by else "")
+    dest = output_file(output_dir, None, stem, ".csv", source=table_path)
     grouped = (
         "Grouped (group_by is set): show one table with a row per column and a block "
         "of columns per group (n, missing, median [IQR] or level counts), the group "
@@ -200,6 +204,12 @@ def describe_table(
             {k: v for k, v in row.items() if v not in (None, "")} for row in records(table, 3)
         ],
         summary_path=write_csv(table, dest),
+        sidecar_paths=sidecars(
+            [dest],
+            tool="describe_table",
+            sources=[table_path],
+            parameters={"where": where, "sheet": sheet, "group_by": by, "groups": groups},
+        ),
         notes=group_notes,
         table_notes=table_notes(frame),
         questions=questions(frame) + group_asks,
@@ -372,6 +382,7 @@ class CompareResult(TypedDict):
         advisory: Non-binding notes about the choice.
         report_sentence: A results sentence for a manuscript.
         results_path: Descriptives, test and post-hoc tables as CSV.
+        sidecar_paths: The ``.json`` sidecar of the CSV (sources and settings).
         table_notes: How the table was read (header row, decimal commas, empty
             or unnamed columns) and how many rows each filter kept.
         questions: Questions for the user before the result is interpreted (a
@@ -395,6 +406,7 @@ class CompareResult(TypedDict):
     advisory: list[str]
     report_sentence: str
     results_path: str
+    sidecar_paths: list[str]
     table_notes: list[str]
     questions: list[str]
     _render: str
@@ -444,7 +456,6 @@ def _sentence(res: inference.Comparison, subject: str, scope: str) -> str:
 @refuses_overwriting_inputs("table_path")
 def compare_groups(
     table_path: Path,
-    output_dir: Path,
     y: str | list[str],
     x: str | None = None,
     subject: str | None = None,
@@ -455,6 +466,7 @@ def compare_groups(
     where: list[str] | None = None,
     sheet: str | None = None,
     order: list[str] | None = None,
+    output_dir: Path | None = None,
 ) -> CompareResult:
     """Test whether a numeric variable differs between groups, with effect size.
 
@@ -471,7 +483,6 @@ def compare_groups(
 
     Args:
         table_path: Absolute path to the table.
-        output_dir: Workspace directory for the results CSV.
         y: Numeric outcome column, or several columns (wide data).
         x: Grouping column (empty for wide data).
         subject: Subject id column for repeated measures in long format.
@@ -487,6 +498,8 @@ def compare_groups(
             matches (regex); ``not ...``; ``i`` prefix ignores case; is missing.
         sheet: Excel sheet name.
         order: Group order.
+        output_dir: A folder the user asked for, used as is. Leave empty for
+            ``results/medmcp/stats/`` in the workspace.
 
     Returns:
         A :class:`CompareResult`.
@@ -525,8 +538,7 @@ def compare_groups(
             }
         ]
     )
-    out_dir = Path(output_dir)
-    dest = output_file(out_dir, None, stem, ".csv")
+    dest = output_file(output_dir, None, stem, ".csv")
     with writable_output(dest).open("w") as fh:
         fh.write("# test\n")
         test_table.to_csv(fh, index=False)
@@ -535,6 +547,24 @@ def compare_groups(
         if res.posthoc is not None:
             fh.write(f"\n# post-hoc: {res.posthoc_name}\n")
             res.posthoc.to_csv(fh, index=False)
+    sidecar_paths = sidecars(
+        [dest],
+        tool="compare_groups",
+        sources=[table_path],
+        parameters={
+            "y": y,
+            "x": x,
+            "subject": subject,
+            "paired": paired,
+            "method": method,
+            "test": res.test_name,
+            "posthoc": posthoc,
+            "p_adjust": p_adjust,
+            "where": where,
+            "sheet": sheet,
+            "order": order,
+        },
+    )
     ci = list(res.mean_difference_ci) if res.mean_difference_ci else None
     checks = res.assumptions
     posthoc_label = ""
@@ -578,6 +608,7 @@ def compare_groups(
         advisory=res.advisory,
         report_sentence=_sentence(res, subject_text, scope),
         results_path=str(dest),
+        sidecar_paths=sidecar_paths,
         table_notes=notes,
         questions=asks,
         _render=(
@@ -734,6 +765,7 @@ class ContingencyResult(TypedDict):
         report_sentence: A results sentence for a manuscript.
         advisory: Non-binding notes.
         results_path: The tables as CSV.
+        sidecar_paths: The ``.json`` sidecar of the CSV (sources and settings).
         table_notes: How the table was read (header row, decimal commas, empty
             or unnamed columns) and how many rows each filter kept.
         questions: Questions for the user before the result is interpreted (a
@@ -753,6 +785,7 @@ class ContingencyResult(TypedDict):
     report_sentence: str
     advisory: list[str]
     results_path: str
+    sidecar_paths: list[str]
     table_notes: list[str]
     questions: list[str]
     _render: str
@@ -761,12 +794,12 @@ class ContingencyResult(TypedDict):
 @refuses_overwriting_inputs("table_path")
 def contingency_test(
     table_path: Path,
-    output_dir: Path,
     rows: str,
     columns: str,
     method: inference.ContingencyMethod = "auto",
     where: list[str] | None = None,
     sheet: str | None = None,
+    output_dir: Path | None = None,
 ) -> ContingencyResult:
     """Test association between two categorical columns (chi-square or Fisher's exact).
 
@@ -776,7 +809,6 @@ def contingency_test(
 
     Args:
         table_path: Absolute path to the table.
-        output_dir: Workspace directory for the results CSV.
         rows: Categorical column for the table rows.
         columns: Categorical column for the table columns.
         method: ``auto``, ``chi2`` or ``fisher``.
@@ -784,6 +816,8 @@ def contingency_test(
             Operators: == != < <= > >=, in, startswith, endswith, contains,
             matches (regex); ``not ...``; ``i`` prefix ignores case; is missing.
         sheet: Excel sheet name.
+        output_dir: A folder the user asked for, used as is. Leave empty for
+            ``results/medmcp/stats/`` in the workspace.
 
     Returns:
         A :class:`ContingencyResult`.
@@ -797,6 +831,19 @@ def contingency_test(
         res.observed.to_csv(fh)
         fh.write("\n# expected\n")
         res.expected.round(3).to_csv(fh)
+    sidecar_paths = sidecars(
+        [dest],
+        tool="contingency_test",
+        sources=[table_path],
+        parameters={
+            "rows": rc,
+            "columns": cc,
+            "method": method,
+            "test": res.test_name,
+            "where": where,
+            "sheet": sheet,
+        },
+    )
     observed = {
         str(r): {str(c): int(v) for c, v in row.items()}
         for r, row in res.observed.to_dict("index").items()
@@ -841,6 +888,7 @@ def contingency_test(
         report_sentence=sentence,
         advisory=res.advisory,
         results_path=str(dest),
+        sidecar_paths=sidecar_paths,
         table_notes=table_notes(frame),
         questions=questions(frame),
         _render=(

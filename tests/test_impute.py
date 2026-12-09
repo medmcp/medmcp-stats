@@ -28,7 +28,7 @@ def _table_with_gaps(tmp_path: Path) -> Path:
 def test_median_impute_fills_all_gaps(tmp_path: Path) -> None:
     """Median imputation fills every missing numeric value and reports the counts."""
     path = _table_with_gaps(tmp_path)
-    result = impute(path, tmp_path / "out", method="median")
+    result = impute(path, method="median", output_dir=tmp_path / "out")
     assert result["filled"] == {"age": 5, "edss": 3}
     assert result["total_filled"] == 8
     assert "subject_id" not in result["columns"]  # identifier left alone
@@ -42,7 +42,10 @@ def test_median_impute_fills_all_gaps(tmp_path: Path) -> None:
 def test_impute_only_named_column(tmp_path: Path) -> None:
     """Restricting to one column leaves the others untouched; text is not imputed."""
     result = impute(
-        _table_with_gaps(tmp_path), tmp_path / "out", method="mean", columns=["age", "sex"]
+        _table_with_gaps(tmp_path),
+        method="mean",
+        columns=["age", "sex"],
+        output_dir=tmp_path / "out",
     )
     assert set(result["filled"]) == {"age"}
     assert any("not numeric" in n for n in result["notes"])
@@ -52,5 +55,5 @@ def test_impute_only_named_column(tmp_path: Path) -> None:
 
 def test_knn_impute_runs(tmp_path: Path) -> None:
     """KNN imputation also fills the gaps."""
-    result = impute(_table_with_gaps(tmp_path), tmp_path / "out", method="knn")
+    result = impute(_table_with_gaps(tmp_path), method="knn", output_dir=tmp_path / "out")
     assert result["total_filled"] == 8

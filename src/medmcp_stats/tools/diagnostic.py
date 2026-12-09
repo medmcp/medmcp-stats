@@ -26,6 +26,7 @@ from medmcp_stats.tools._common import (
     num,
     questions,
     records,
+    sidecars,
     table_notes,
     write_csv,
 )
@@ -54,6 +55,7 @@ class DiagnosticResult(TypedDict):
         figures: Figure name -> PNG path (roc, calibration, decision_curve).
         files: Every written file (figures as PNG/SVG/PDF, CSVs).
         metrics_path: The metrics as CSV.
+        sidecar_paths: The ``.json`` sidecar of each written file (sources and settings).
         caption: Draft legend for the ROC figure.
         notes: How the columns were coded, rows left out, and caveats.
         not_offered: What this tool deliberately does not compute.
@@ -73,6 +75,7 @@ class DiagnosticResult(TypedDict):
     figures: dict[str, str]
     files: dict[str, str]
     metrics_path: str | None
+    sidecar_paths: list[str]
     caption: str
     notes: list[str]
     not_offered: str
@@ -84,7 +87,6 @@ class DiagnosticResult(TypedDict):
 @refuses_overwriting_inputs("table_path")
 def diagnostic_performance(
     table_path: Path,
-    output_dir: Path,
     truth: str,
     positive: list[str] | None = None,
     prediction: str | None = None,
@@ -99,6 +101,7 @@ def diagnostic_performance(
     where: list[str] | None = None,
     sheet: str | None = None,
     title: str | None = None,
+    output_dir: Path | None = None,
     filename: str | None = None,
 ) -> DiagnosticResult:
     """Diagnostic accuracy of a test, reader or model against a reference standard.
@@ -127,7 +130,6 @@ def diagnostic_performance(
 
     Args:
         table_path: Absolute path to the table.
-        output_dir: Workspace directory for figures and CSVs.
         truth: Reference-standard column.
         positive: Values of ``truth`` meaning disease present, if not 0/1 or yes/no.
         prediction: Binary test-result column.
@@ -147,7 +149,11 @@ def diagnostic_performance(
             matches (regex); ``not ...``; ``i`` prefix ignores case; is missing.
         sheet: Excel sheet name.
         title: Figure title.
-        filename: Output file stem.
+        output_dir: A folder the user asked for, used as is. Leave empty for
+            ``results/medmcp/stats/`` in the workspace.
+        filename: Output file stem the user asked for (default
+            ``diagnostic_<test>_vs_<truth>``); each figure and table adds its part
+            (``_roc``, ``_metrics.csv`` …).
 
     Returns:
         A :class:`DiagnosticResult`.
@@ -170,8 +176,7 @@ def diagnostic_performance(
     )
     notes = list(data.notes)
     test_name = score or prediction or "test"
-    stem_name = filename or f"diagnostic_{test_name}_vs_{truth}"
-    stem = output_file(output_dir, None, stem_name, "")
+    stem = output_file(output_dir, filename, f"diagnostic_{test_name}_vs_{truth}", "")
     files: dict[str, str] = {}
     figures: dict[str, str] = {}
 
@@ -270,6 +275,27 @@ def diagnostic_performance(
     if metrics_frame is not None:
         metrics_path = write_csv(metrics_frame, stem.with_name(f"{stem.name}_metrics.csv"))
         files["metrics_csv"] = metrics_path
+    sidecar_paths = sidecars(
+        files.values(),
+        tool="diagnostic_performance",
+        sources=[table_path],
+        parameters={
+            "truth": truth,
+            "positive": positive,
+            "prediction": prediction,
+            "prediction_positive": prediction_positive,
+            "score": score,
+            "threshold": threshold,
+            "higher_is_positive": higher_is_positive,
+            "score_is_probability": score_is_probability,
+            "id_column": id_column,
+            "n_bootstrap": n_bootstrap if score is not None else None,
+            "seed": seed if score is not None else None,
+            "where": where,
+            "sheet": sheet,
+            "title": title,
+        },
+    )
     n_pos = int(data.y.sum())
     return DiagnosticResult(
         n=len(data.y),
@@ -282,6 +308,7 @@ def diagnostic_performance(
         figures=figures,
         files=files,
         metrics_path=metrics_path,
+        sidecar_paths=sidecar_paths,
         caption=caption,
         notes=notes,
         not_offered=NOT_OFFERED,

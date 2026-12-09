@@ -98,28 +98,45 @@ def _assert_never_overwrites_input(tmp_path: Path, frame: pd.DataFrame, call: Ca
 
 # (tool, table, call, a written name can equal the input)
 CASES: list[tuple[str, Callable[[], pd.DataFrame], Call, bool]] = [
-    ("describe_table", _cohort, lambda t, o: describe_table(t, o), False),  # describe_<input>
-    ("frequencies", _cohort, lambda t, o: frequencies(t, o, ["group"], filename="r"), True),
-    ("table_one", _cohort, lambda t, o: table_one(t, o, filename="r"), True),
-    ("compare_groups", _cohort, lambda t, o: compare_groups(t, o, y="age", x="group"), True),
-    ("contingency_test", _cohort, lambda t, o: contingency_test(t, o, "group", "sex"), True),
+    ("describe_table", _cohort, lambda t, o: describe_table(t, output_dir=o), False),
+    (
+        "frequencies",
+        _cohort,
+        lambda t, o: frequencies(t, ["group"], filename="r", output_dir=o),
+        True,
+    ),
+    ("table_one", _cohort, lambda t, o: table_one(t, filename="r", output_dir=o), True),
+    (
+        "compare_groups",
+        _cohort,
+        lambda t, o: compare_groups(t, y="age", x="group", output_dir=o),
+        True,
+    ),
+    (
+        "contingency_test",
+        _cohort,
+        lambda t, o: contingency_test(t, "group", "sex", output_dir=o),
+        True,
+    ),
     (
         "regress",
         _cohort,
-        lambda t, o: regress(t, o, outcome="age", predictors=["score"], filename="r"),
+        lambda t, o: regress(t, outcome="age", predictors=["score"], filename="r", output_dir=o),
         True,
     ),
     (
         "survival_analysis",
         _cohort,
-        lambda t, o: survival_analysis(t, o, duration="days", event="status", filename="r"),
+        lambda t, o: survival_analysis(
+            t, duration="days", event="status", filename="r", output_dir=o
+        ),
         True,
     ),
-    ("impute", _cohort, lambda t, o: impute(t, o, method="median", filename="r"), True),
+    ("impute", _cohort, lambda t, o: impute(t, method="median", filename="r", output_dir=o), True),
     (
         "adjust_pvalues",
         _coefficients,
-        lambda t, o: adjust_pvalues(o, table_path=t, p_column="p_value", filename="r"),
+        lambda t, o: adjust_pvalues(table_path=t, p_column="p_value", filename="r", output_dir=o),
         True,
     ),
     (
@@ -127,12 +144,12 @@ CASES: list[tuple[str, Callable[[], pd.DataFrame], Call, bool]] = [
         _cohort,
         lambda t, o: diagnostic_performance(
             t,
-            o,
             truth="truth",
             score="prob",
             score_is_probability=True,
             n_bootstrap=200,
             filename="r",
+            output_dir=o,
         ),
         True,
     ),
@@ -140,7 +157,12 @@ CASES: list[tuple[str, Callable[[], pd.DataFrame], Call, bool]] = [
         "agreement",
         _cohort,
         lambda t, o: agreement(
-            t, o, "ordinal", raters=["reader_a", "reader_b"], n_bootstrap=200, filename="r"
+            t,
+            "ordinal",
+            raters=["reader_a", "reader_b"],
+            n_bootstrap=200,
+            filename="r",
+            output_dir=o,
         ),
         True,
     ),
@@ -148,13 +170,18 @@ CASES: list[tuple[str, Callable[[], pd.DataFrame], Call, bool]] = [
         "intraclass_correlation",
         _cohort,
         lambda t, o: intraclass_correlation(
-            t, o, raters=["reader_a", "reader_b", "rater_c"], filename="r"
+            t, raters=["reader_a", "reader_b", "rater_c"], filename="r", output_dir=o
         ),
         True,
     ),
     # Figures only: no written name is one a table can have.
-    ("make_figure", _cohort, lambda t, o: make_figure(t, o, "box", y="age", x="group"), False),
-    ("forest_plot", _coefficients, lambda t, o: forest_plot(t, o, filename="r"), False),
+    (
+        "make_figure",
+        _cohort,
+        lambda t, o: make_figure(t, "box", y="age", x="group", output_dir=o),
+        False,
+    ),
+    ("forest_plot", _coefficients, lambda t, o: forest_plot(t, filename="r", output_dir=o), False),
 ]
 
 
@@ -174,7 +201,7 @@ def test_restyle_figure_never_overwrites_its_recipe_or_table(tmp_path: Path) -> 
     """restyle_figure writes <stem>_v2 beside the recipe; the recipe and table stay."""
     table = tmp_path / "input.csv"
     _cohort().to_csv(table, index=False)
-    fig = make_figure(table, tmp_path, "box", y="age", x="group")
+    fig = make_figure(table, "box", y="age", x="group", output_dir=tmp_path)
     spec = Path(str(fig["spec_path"]))
     before = (spec.read_bytes(), table.read_bytes())
     again = restyle_figure(spec, palette="Greys")

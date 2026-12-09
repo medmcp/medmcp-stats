@@ -16,6 +16,7 @@ from medmcp_stats.tools._common import (
     p_text,
     questions,
     records,
+    sidecars,
     table_notes,
     write_csv,
 )
@@ -40,6 +41,7 @@ class SurvivalResult(TypedDict):
             hazard ratio with its 95% CI, p-value and proportional-hazards test p.
         cox_path: The Cox table as CSV (``covariate, hazard_ratio, ci_low,
             ci_high, coef, p_value, ph_test_p``), readable by ``forest_plot``.
+        sidecar_paths: The ``.json`` sidecar of each written file (sources and settings).
         notes: How events and censoring were derived, which rows were left out,
             reference levels and Cox caveats.
         table_notes: How the table was read and how many rows each filter kept.
@@ -60,6 +62,7 @@ class SurvivalResult(TypedDict):
     caption: str
     cox: dict[str, object] | None
     cox_path: str | None
+    sidecar_paths: list[str]
     notes: list[str]
     table_notes: list[str]
     questions: list[str]
@@ -69,7 +72,6 @@ class SurvivalResult(TypedDict):
 @refuses_overwriting_inputs("table_path")
 def survival_analysis(
     table_path: Path,
-    output_dir: Path,
     duration: str,
     event: str,
     event_values: list[str] | None = None,
@@ -81,6 +83,7 @@ def survival_analysis(
     sheet: str | None = None,
     time_unit: str = "days",
     title: str | None = None,
+    output_dir: Path | None = None,
     filename: str | None = None,
 ) -> SurvivalResult:
     """Survival from a table: Kaplan-Meier median, log-rank test, curve, and Cox hazard ratios.
@@ -103,7 +106,6 @@ def survival_analysis(
 
     Args:
         table_path: Absolute path to the table.
-        output_dir: Workspace directory for the curve and the summary CSV.
         duration: Column with the time to the event (or to censoring).
         event: Column saying whether the event happened.
         event_values: Values of ``event`` that mean the event happened.
@@ -119,7 +121,11 @@ def survival_analysis(
         sheet: Excel sheet name.
         time_unit: Unit of the time columns, for the axis label.
         title: Figure title.
-        filename: Output file stem.
+        output_dir: A folder the user asked for, used as is. Leave empty for
+            ``results/medmcp/stats/`` in the workspace.
+        filename: Output file stem the user asked for (default
+            ``km_<duration>[_by_<groups>]``); the summary and Cox tables add
+            ``_summary.csv`` and ``_cox.csv`` to it.
 
     Returns:
         A :class:`SurvivalResult`.
@@ -135,8 +141,9 @@ def survival_analysis(
         covariates=covariates,
     )
     fit = fit_survival(data)
-    stem_name = filename or f"km_{duration}" + (f"_by_{groups}" if groups else "")
-    stem = output_file(output_dir, None, stem_name, "")
+    stem = output_file(
+        output_dir, filename, f"km_{duration}" + (f"_by_{groups}" if groups else ""), ""
+    )
     files = plot_survival(fit, stem, time_label=f"Time ({time_unit})", title=title)
     summary_path = write_csv(fit.summary, stem.with_name(f"{stem.name}_summary.csv"))
     cox_result: dict[str, object] | None = None
@@ -157,6 +164,24 @@ def survival_analysis(
             row["p_text"] = p_text(float(p))
             row["ph_test_p"] = num(ph, 4)
         cox_result = {"n": cox_fit.n, "events": cox_fit.events, "terms": terms}
+    sidecar_paths = sidecars(
+        [files["png"], summary_path, cox_path],
+        tool="survival_analysis",
+        sources=[table_path],
+        parameters={
+            "duration": duration,
+            "event": event,
+            "event_values": event_values,
+            "censor_duration": censor_duration,
+            "groups": groups,
+            "covariates": covariates,
+            "cox": bool(cox or covariates),
+            "where": where,
+            "sheet": sheet,
+            "time_unit": time_unit,
+            "title": title,
+        },
+    )
     caption = (
         "Kaplan-Meier estimate of survival"
         + (f" by {groups}" if groups else "")
@@ -177,6 +202,7 @@ def survival_analysis(
         caption=caption,
         cox=cox_result,
         cox_path=cox_path,
+        sidecar_paths=sidecar_paths,
         notes=notes,
         table_notes=table_notes(frame),
         questions=questions(frame),

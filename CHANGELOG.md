@@ -7,6 +7,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- MedMCP's file convention (`_outputs.py`, copied from medmcp-template, convention 1). `output_dir` is optional in every tool: left empty, tables and figures go to `<workspace>/results/medmcp/stats/`; a folder the user names is used as is, and a `filename` the user names is the file's name (an extension of a format this stack writes, `.csv`, `.png` …, is taken off rather than doubled; other dots are kept). Before, `output_dir` was required and the model chose a folder each time. `power_analysis` still draws its curve only when given `output_dir`.
+- Every written table and figure gets a `.json` sidecar (BIDS-derivative keys: `Sources`, `GeneratedBy` with tool and version, `Parameters`, `Created`); the formats of one figure share one. Every writing tool returns them as `sidecar_paths`; `power_analysis` also returns its curve's `files`.
+- `output_dir` moved behind the required arguments (keyword calls are unchanged; `adjust_pvalues` no longer takes it first).
+- Names of results made from one table lead with that table's name:
+
+  | Tool | Before | Now |
+  |---|---|---|
+  | `describe_table` | `describe_<table>[_by_<group>].csv` | `<table>_describe[_by_<group>].csv` |
+  | `forest_plot` | `forest_<table>.{png,svg,pdf}` | `<table>_forest.{png,svg,pdf}` |
+  | every tool | in the `output_dir` the model chose | `results/medmcp/stats/` unless the user names a folder |
+
+  All other default names are unchanged (`table1`, `regression_<outcome>`, `km_<duration>`, `<table>_imputed`, `<table>_<method>` …).
+
 ### Fixed
 
 - `contingency_test`, `agreement` and `intraclass_correlation` return a `report_sentence` like the other tests. Before, only a caption or no sentence at all.

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from dataclasses import asdict
 from pathlib import Path
 from typing import Literal, TypedDict
 
@@ -10,7 +11,7 @@ from medmcp_stats.engine.data import refuses_overwriting_inputs
 from medmcp_stats.engine.plots import ErrorBar, PlotKind, PlotSpec, Rendered, Significance, restyle
 from medmcp_stats.engine.plots import render as _render
 from medmcp_stats.engine.style import Style
-from medmcp_stats.tools._common import PRIVACY, records, write_csv
+from medmcp_stats.tools._common import PRIVACY, records, sidecars, write_csv
 
 Width = Literal["single", "onehalf", "double"]
 Legend = Literal["auto", "right", "top", "inside", "none"]
@@ -30,6 +31,8 @@ class FigureResult(TypedDict):
         statistics: Pairwise tests behind significance marks (or heatmap
             correlations), if any.
         statistics_path: Those statistics as CSV, if any.
+        sidecar_paths: The ``.json`` sidecar of the figure (one for all its
+            formats) and of the statistics CSV: sources and settings.
         notes: Things to tell the user (left-out rows, font fallback …).
         _render: Mandatory display instructions for this result.
     """
@@ -42,6 +45,7 @@ class FigureResult(TypedDict):
     caption: str
     statistics: list[dict[str, object]]
     statistics_path: str | None
+    sidecar_paths: list[str]
     notes: list[str]
     _render: str
 
@@ -57,7 +61,9 @@ _RENDER = (
 )
 
 
-def _result(rendered: Rendered) -> FigureResult:
+def _result(
+    rendered: Rendered, spec: PlotSpec, *, tool: str, sources: list[str | Path]
+) -> FigureResult:
     stats_rows: list[dict[str, object]] = []
     stats_path: str | None = None
     if rendered.statistics is not None and not rendered.statistics.empty:
@@ -66,6 +72,12 @@ def _result(rendered: Rendered) -> FigureResult:
         stats_path = write_csv(
             rendered.statistics, Path(rendered.spec_path).with_name(f"{stem}_statistics.csv")
         )
+    # The recipe (.plot.json) holds every setting itself; the figure's sidecar
+    # names the table it was drawn from and repeats the settings.
+    settings = {k: v for k, v in asdict(spec).items() if k not in ("table_path", "filename")}
+    sidecar_paths = sidecars(
+        [rendered.files["png"], stats_path], tool=tool, sources=sources, parameters=settings
+    )
     return FigureResult(
         figure_path=rendered.files["png"],
         files=rendered.files,
@@ -75,6 +87,7 @@ def _result(rendered: Rendered) -> FigureResult:
         caption=rendered.caption,
         statistics=stats_rows,
         statistics_path=stats_path,
+        sidecar_paths=sidecar_paths,
         notes=rendered.notes,
         _render=_RENDER,
     )
@@ -83,7 +96,6 @@ def _result(rendered: Rendered) -> FigureResult:
 @refuses_overwriting_inputs("table_path")
 def make_figure(
     table_path: Path,
-    output_dir: Path,
     kind: PlotKind,
     y: str | list[str] | None = None,
     x: str | None = None,
@@ -127,6 +139,7 @@ def make_figure(
     show_n: bool = False,
     dpi: int = 300,
     formats: list[Format] | None = None,
+    output_dir: Path | None = None,
     filename: str | None = None,
 ) -> FigureResult:
     """Draw a publication-quality figure from a CSV/TSV/Excel table.
@@ -153,7 +166,6 @@ def make_figure(
 
     Args:
         table_path: Absolute path to the table (.csv, .tsv, .xlsx, .xls).
-        output_dir: Workspace directory for all outputs.
         kind: Plot type (see above).
         y: Outcome column, or a list of columns.
         x: Group column (categorical kinds) or x variable (scatter, line).
@@ -202,7 +214,10 @@ def make_figure(
         show_n: Add "(n = …)" under each group label.
         dpi: PNG/TIFF resolution (300 for most journals, 600 for line art).
         formats: Files to write (default png, svg, pdf; tiff on request).
-        filename: Output name without extension.
+        output_dir: A folder the user asked for, used as is. Leave empty for
+            ``results/medmcp/stats/`` in the workspace.
+        filename: Output name the user asked for, without extension (default
+            from the kind and columns, e.g. ``box_EDSS_by_subtype``).
 
     Returns:
         A :class:`FigureResult`.
@@ -257,7 +272,7 @@ def make_figure(
         filename=filename,
         style=style,
     )
-    return _result(_render(spec, output_dir))
+    return _result(_render(spec, output_dir), spec, tool="make_figure", sources=[Path(table_path)])
 
 
 @refuses_overwriting_inputs("spec_path")
@@ -350,5 +365,10 @@ def restyle_figure(  # noqa: D417 - the other options are documented on make_fig
     if colors:
         current = PlotSpec.from_json(Path(spec_path).read_text()).style.colors
         changes["colors"] = {**current, **colors}
-    _, rendered = restyle(spec_path, changes)
-    return _result(rendered)
+    new_spec, rendered = restyle(spec_path, changes)
+    return _result(
+        rendered,
+        new_spec,
+        tool="restyle_figure",
+        sources=[Path(spec_path), Path(new_spec.table_path)],
+    )

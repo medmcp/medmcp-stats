@@ -28,6 +28,7 @@ from medmcp_stats.tools._common import (
     p_text,
     questions,
     records,
+    sidecars,
     table_notes,
     write_csv,
 )
@@ -52,6 +53,7 @@ class IccResult(TypedDict):
         interpretation: Koo & Li band of the recommended estimate and of its CI
             limits, the band table and its source.
         statistics_path: The forms as CSV.
+        sidecar_paths: The ``.json`` sidecar of each written file (sources and settings).
         caption: Draft methods/results sentence.
         report_sentence: A results sentence for a manuscript.
         notes: Rows left out and caveats.
@@ -69,6 +71,7 @@ class IccResult(TypedDict):
     rater_bias: dict[str, object]
     interpretation: dict[str, object]
     statistics_path: str
+    sidecar_paths: list[str]
     caption: str
     report_sentence: str
     notes: list[str]
@@ -80,7 +83,6 @@ class IccResult(TypedDict):
 @refuses_overwriting_inputs("table_path")
 def intraclass_correlation(
     table_path: Path,
-    output_dir: Path,
     raters: list[str] | None = None,
     value: str | None = None,
     rater_column: str | None = None,
@@ -90,6 +92,7 @@ def intraclass_correlation(
     mean_of_raters: bool = False,
     where: list[str] | None = None,
     sheet: str | None = None,
+    output_dir: Path | None = None,
     filename: str | None = None,
 ) -> IccResult:
     """Intraclass correlation coefficient (ICC): reliability of continuous ratings.
@@ -132,8 +135,6 @@ def intraclass_correlation(
 
     Args:
         table_path: Absolute path to the table.
-        output_dir: Results folder (the one the user named, or one outside the
-            data); never the dataset folder holding the table.
         raters: Rater (or session) columns, wide layout.
         value: Rating column, long layout.
         rater_column: Column naming the rater, long layout.
@@ -146,7 +147,10 @@ def intraclass_correlation(
             Operators: == != < <= > >=, in, startswith, endswith, contains,
             matches (regex); ``not ...``; ``i`` prefix ignores case; is missing.
         sheet: Excel sheet name.
-        filename: Output file stem.
+        output_dir: A folder the user asked for, used as is. Leave empty for
+            ``results/medmcp/stats/`` in the workspace.
+        filename: Output file stem the user asked for (default
+            ``icc_<raters>``); ``_statistics.csv`` is added.
 
     Returns:
         An :class:`IccResult`.
@@ -244,6 +248,22 @@ def intraclass_correlation(
     out.insert(0, "raters", " vs ".join(names))
     out["n_subjects"] = n
     statistics_path = write_csv(out, stem.with_name(f"{stem.name}_statistics.csv"))
+    sidecar_paths = sidecars(
+        [statistics_path],
+        tool="intraclass_correlation",
+        sources=[table_path],
+        parameters={
+            "raters": names,
+            "value": value,
+            "rater_column": rater_column,
+            "subject": subject,
+            "design": design,
+            "definition": definition,
+            "mean_of_raters": mean_of_raters,
+            "where": where,
+            "sheet": sheet,
+        },
+    )
     caption = (
         f"Reliability of {', '.join(names)} on {n} subjects: {rec.form} "
         f"({rec.shrout_fleiss} in Shrout & Fleiss notation; {rec.model}, "
@@ -268,6 +288,7 @@ def intraclass_correlation(
         rater_bias=rater_bias,
         interpretation=interpretation,
         statistics_path=statistics_path,
+        sidecar_paths=sidecar_paths,
         caption=caption,
         report_sentence=sentence,
         notes=notes,

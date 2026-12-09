@@ -24,6 +24,7 @@ from medmcp_stats.tools._common import (
     p_text,
     questions,
     records,
+    sidecars,
     table_notes,
     write_csv,
 )
@@ -44,6 +45,7 @@ class AdjustResult(TypedDict):
         tests: Per test: label, p, p_adjusted, significant (empty when there are
             more than 40; read results_path).
         results_path: CSV: the input rows with ``p_adjusted`` and ``significant``.
+        sidecar_paths: The ``.json`` sidecar of each written file (sources and settings).
         notes: Rows left out of the family and other caveats.
         table_notes: How the table was read and how many rows each filter kept.
         questions: Questions for the user before the result is interpreted (a
@@ -58,6 +60,7 @@ class AdjustResult(TypedDict):
     n_significant_adjusted: int
     tests: list[dict[str, object]]
     results_path: str
+    sidecar_paths: list[str]
     notes: list[str]
     table_notes: list[str]
     questions: list[str]
@@ -66,7 +69,6 @@ class AdjustResult(TypedDict):
 
 @refuses_overwriting_inputs("table_path")
 def adjust_pvalues(
-    output_dir: Path,
     table_path: Path | None = None,
     p_column: str | None = None,
     label_column: str | None = None,
@@ -76,6 +78,7 @@ def adjust_pvalues(
     alpha: float = 0.05,
     where: list[str] | None = None,
     sheet: str | None = None,
+    output_dir: Path | None = None,
     filename: str | None = None,
 ) -> AdjustResult:
     """Correct a family of p-values for multiple testing (FDR, Bonferroni, Holm).
@@ -99,7 +102,6 @@ def adjust_pvalues(
     ``multipletests``.
 
     Args:
-        output_dir: Workspace directory for the results CSV.
         table_path: Absolute path to a table with a p-value column.
         p_column: The p-value column of that table.
         label_column: Column naming each test (term, outcome, region).
@@ -111,7 +113,10 @@ def adjust_pvalues(
             Operators: == != < <= > >=, in, startswith, endswith, contains,
             matches (regex); ``not ...``; ``i`` prefix ignores case; is missing.
         sheet: Excel sheet name.
-        filename: Output file stem.
+        output_dir: A folder the user asked for, used as is. Leave empty for
+            ``results/medmcp/stats/`` in the workspace.
+        filename: Output file stem the user asked for (default
+            ``<table>_<method>``, or ``pvalues_<method>`` for ``p_values``).
 
     Returns:
         An :class:`AdjustResult`.
@@ -128,7 +133,7 @@ def adjust_pvalues(
         read_questions = questions(frame)
         pcol = resolve_column(frame, p_column)
         lcol = resolve_column(frame, label_column) if label_column else None
-        stem_name = filename or f"{Path(table_path).stem}_{method}"
+        source: Path | None = Path(table_path)
     else:
         values = list(p_values or [])
         if labels is not None and len(labels) != len(values):
@@ -137,13 +142,15 @@ def adjust_pvalues(
             {"test": labels or [f"test_{i + 1}" for i in range(len(values))], "p": values}
         )
         pcol, lcol = "p", "test"
-        stem_name = filename or f"pvalues_{method}"
+        source = None
     p, notes = parse_pvalues(cast("pd.Series", frame[pcol]))
     res = adjust(p, method, alpha)
     out = frame.copy()
     out["p_adjusted"] = res.p_adjusted.reindex(out.index)
     out["significant"] = res.reject.reindex(out.index)
-    dest = output_file(output_dir, None, stem_name, ".csv")
+    dest = output_file(
+        output_dir, filename, method if source else f"pvalues_{method}", ".csv", source=source
+    )
     tests: list[dict[str, object]] = []
     if len(p) <= _MAX_LISTED:
         listing = pd.DataFrame(
@@ -172,6 +179,20 @@ def adjust_pvalues(
         n_significant_adjusted=n_adj,
         tests=tests,
         results_path=write_csv(out, dest),
+        sidecar_paths=sidecars(
+            [dest],
+            tool="adjust_pvalues",
+            sources=[table_path],
+            parameters={
+                "p_column": p_column,
+                "label_column": label_column,
+                "n_p_values": len(p_values) if p_values is not None else None,
+                "method": method,
+                "alpha": alpha,
+                "where": where,
+                "sheet": sheet,
+            },
+        ),
         notes=notes,
         table_notes=read_notes,
         questions=read_questions,
@@ -202,6 +223,7 @@ class ForestResult(TypedDict):
         rows: What was drawn: label, estimate, ci_low, ci_high (and p).
         figure_path: The forest plot (PNG).
         files: The plot as PNG, SVG and PDF.
+        sidecar_paths: The ``.json`` sidecar of the plot (one for all formats).
         caption: Draft figure legend.
         notes: Rows not drawn, the scale choice, and warnings.
         table_notes: How the table was read and how many rows each filter kept.
@@ -216,6 +238,7 @@ class ForestResult(TypedDict):
     rows: list[dict[str, object]]
     figure_path: str
     files: dict[str, str]
+    sidecar_paths: list[str]
     caption: str
     notes: list[str]
     table_notes: list[str]
@@ -226,7 +249,6 @@ class ForestResult(TypedDict):
 @refuses_overwriting_inputs("table_path")
 def forest_plot(
     table_path: Path,
-    output_dir: Path,
     estimate: str | None = None,
     ci_low: str | None = None,
     ci_high: str | None = None,
@@ -239,6 +261,7 @@ def forest_plot(
     x_label: str | None = None,
     title: str | None = None,
     width: str | float = "onehalf",
+    output_dir: Path | None = None,
     filename: str | None = None,
 ) -> ForestResult:
     """Draw a forest plot from a table of estimates with confidence intervals.
@@ -259,7 +282,6 @@ def forest_plot(
 
     Args:
         table_path: Absolute path to the results table (CSV/TSV/Excel).
-        output_dir: Workspace directory for the figure.
         estimate: Column with the point estimates.
         ci_low: Column with the lower confidence limits.
         ci_high: Column with the upper confidence limits.
@@ -274,7 +296,9 @@ def forest_plot(
         x_label: X-axis label (default: the estimate column and "(95% CI)").
         title: Figure title (journals usually want none).
         width: ``single``, ``onehalf`` (default), ``double`` or a width in mm.
-        filename: Output file stem.
+        output_dir: A folder the user asked for, used as is. Leave empty for
+            ``results/medmcp/stats/`` in the workspace.
+        filename: Output file stem the user asked for (default ``<table>_forest``).
 
     Returns:
         A :class:`ForestResult`.
@@ -290,8 +314,23 @@ def forest_plot(
         scale=scale,
         drop_intercept=drop_intercept,
     )
-    stem = output_file(output_dir, filename, f"forest_{Path(table_path).stem}", "")
+    stem = output_file(output_dir, filename, "forest", "", source=table_path)
     files = plot_forest(data, stem, x_label=x_label, title=title, width=width)
+    sidecar_paths = sidecars(
+        [files["png"]],
+        tool="forest_plot",
+        sources=[table_path],
+        parameters={
+            "columns": data.columns,
+            "scale": data.scale,
+            "drop_intercept": drop_intercept,
+            "where": where,
+            "sheet": sheet,
+            "x_label": x_label,
+            "title": title,
+            "width": width,
+        },
+    )
     null = "1" if data.scale == "ratio" else "0"
     caption = (
         f"Forest plot of {len(data.rows)} estimates with 95% confidence intervals "
@@ -305,6 +344,7 @@ def forest_plot(
         rows=records(data.rows, 4),
         figure_path=files["png"],
         files=files,
+        sidecar_paths=sidecar_paths,
         caption=caption,
         notes=data.notes,
         table_notes=table_notes(frame),

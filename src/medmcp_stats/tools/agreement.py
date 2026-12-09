@@ -30,6 +30,7 @@ from medmcp_stats.tools._common import (
     p_text,
     questions,
     records,
+    sidecars,
     table_notes,
     write_csv,
 )
@@ -66,6 +67,7 @@ class AgreementResult(TypedDict):
         figures: Figure name -> PNG path.
         files: Every written file.
         statistics_path: The statistics as CSV.
+        sidecar_paths: The ``.json`` sidecar of each written file (sources and settings).
         caption: Draft legend or methods sentence.
         report_sentence: A results sentence for a manuscript.
         notes: How ratings were coded, rows left out, and caveats.
@@ -89,6 +91,7 @@ class AgreementResult(TypedDict):
     figures: dict[str, str]
     files: dict[str, str]
     statistics_path: str
+    sidecar_paths: list[str]
     caption: str
     report_sentence: str
     notes: list[str]
@@ -119,7 +122,6 @@ def _ci_text(low: float | None, high: float | None) -> str:
 @refuses_overwriting_inputs("table_path")
 def agreement(
     table_path: Path,
-    output_dir: Path,
     scale: Literal["nominal", "ordinal", "continuous"],
     raters: list[str] | None = None,
     value: str | None = None,
@@ -133,6 +135,7 @@ def agreement(
     where: list[str] | None = None,
     sheet: str | None = None,
     title: str | None = None,
+    output_dir: Path | None = None,
     filename: str | None = None,
 ) -> AgreementResult:
     """Inter- or intra-rater agreement, or agreement of two measurement methods.
@@ -175,7 +178,6 @@ def agreement(
 
     Args:
         table_path: Absolute path to the table.
-        output_dir: Workspace directory for the CSVs and the figure.
         scale: ``nominal``, ``ordinal`` or ``continuous``.
         raters: Rater (or method/session) columns, wide layout.
         value: Rating column, long layout.
@@ -191,7 +193,11 @@ def agreement(
             matches (regex); ``not ...``; ``i`` prefix ignores case; is missing.
         sheet: Excel sheet name.
         title: Figure title.
-        filename: Output file stem.
+        output_dir: A folder the user asked for, used as is. Leave empty for
+            ``results/medmcp/stats/`` in the workspace.
+        filename: Output file stem the user asked for (default
+            ``agreement_<rater>_vs_<rater>``); each table and figure adds its part
+            (``_statistics.csv``, ``_bland_altman`` …).
 
     Returns:
         An :class:`AgreementResult`.
@@ -379,6 +385,26 @@ def agreement(
     stats_frame.insert(0, "raters", " vs ".join(names))
     statistics_path = write_csv(stats_frame, stem.with_name(f"{stem.name}_statistics.csv"))
     files["statistics_csv"] = statistics_path
+    sidecar_paths = sidecars(
+        files.values(),
+        tool="agreement",
+        sources=[table_path],
+        parameters={
+            "scale": scale,
+            "raters": names,
+            "value": value,
+            "rater_column": rater_column,
+            "subject": subject,
+            "order": order,
+            "weighting": weighting if scale == "ordinal" else None,
+            "percentage": percentage if scale == "continuous" else None,
+            "n_bootstrap": n_bootstrap if scale != "continuous" and k > 2 else None,
+            "seed": seed if scale != "continuous" and k > 2 else None,
+            "where": where,
+            "sheet": sheet,
+            "title": title,
+        },
+    )
     return AgreementResult(
         scale=scale,
         raters=names,
@@ -393,6 +419,7 @@ def agreement(
         figures=figures,
         files=files,
         statistics_path=statistics_path,
+        sidecar_paths=sidecar_paths,
         caption=caption,
         report_sentence=sentence,
         notes=notes,

@@ -40,10 +40,10 @@ from medmcp_stats.engine.data import (
     check_order,
     long_format,
     numeric,
+    output_file,
     protect_inputs,
     read_table,
     resolve_column,
-    safe_stem,
     writable_output,
 )
 from medmcp_stats.engine.style import (
@@ -989,12 +989,15 @@ def _apply_axes(
         ax.tick_params(axis="x", length=0)
 
 
-def render(spec: PlotSpec, output_dir: str | Path, *, stem: Path | None = None) -> Rendered:
+def render(
+    spec: PlotSpec, output_dir: str | Path | None = None, *, stem: Path | None = None
+) -> Rendered:
     """Draw *spec* and write the figure files and the spec.
 
     Args:
         spec: What to draw.
-        output_dir: Directory for every output file.
+        output_dir: Directory for every output file, used as given; ``None`` for
+            ``results/medmcp/stats/`` (MedMCP's file convention).
         stem: Explicit output path without extension (used when restyling).
 
     Returns:
@@ -1008,10 +1011,9 @@ def render(spec: PlotSpec, output_dir: str | Path, *, stem: Path | None = None) 
     if spec.significance != "none" and spec.kind not in CATEGORICAL_KINDS | {"heatmap"}:
         raise ValueError("significance brackets apply to box, violin, strip, swarm, bar and point")
 
-    out = Path(output_dir)
-    out.mkdir(parents=True, exist_ok=True)
     if stem is None:
-        stem = out / safe_stem(spec.filename or _default_stem(spec))
+        stem = output_file(output_dir, spec.filename, _default_stem(spec), "")
+    stem.parent.mkdir(parents=True, exist_ok=True)
 
     aspect = 1.0 if spec.kind == "heatmap" else None
     extra: dict[str, float] = {}

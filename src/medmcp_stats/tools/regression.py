@@ -17,6 +17,7 @@ from medmcp_stats.tools._common import (
     p_text,
     questions,
     records,
+    sidecars,
     table_notes,
     write_csv,
 )
@@ -46,6 +47,7 @@ class RegressResult(TypedDict):
         coefficients_path: The coefficient table as CSV (``term, coef, std_err,
             p_value, ci_low, ci_high``), readable by ``forest_plot`` and
             ``adjust_pvalues``.
+        sidecar_paths: The ``.json`` sidecar of each written file (sources and settings).
         notes: Rows left out, reference levels, outcome coding.
         table_notes: How the table was read and how many rows each filter kept.
         questions: Questions for the user before the result is interpreted (a
@@ -60,6 +62,7 @@ class RegressResult(TypedDict):
     coefficients: list[dict[str, object]]
     fit: dict[str, float | None]
     coefficients_path: str
+    sidecar_paths: list[str]
     notes: list[str]
     table_notes: list[str]
     questions: list[str]
@@ -69,7 +72,6 @@ class RegressResult(TypedDict):
 @refuses_overwriting_inputs("table_path")
 def regress(
     table_path: Path,
-    output_dir: Path,
     outcome: str,
     predictors: list[str],
     model: RegressionModel = "ols",
@@ -77,6 +79,7 @@ def regress(
     positive: str | None = None,
     where: list[str] | None = None,
     sheet: str | None = None,
+    output_dir: Path | None = None,
     filename: str | None = None,
 ) -> RegressResult:
     """Fit a multivariable regression of an outcome on predictors (statsmodels).
@@ -94,7 +97,6 @@ def regress(
 
     Args:
         table_path: Absolute path to the table.
-        output_dir: Workspace directory for the coefficient CSV.
         outcome: The dependent variable.
         predictors: Independent variables.
         model: ``ols``, ``logistic``, ``ordinal`` or ``mixedlm``.
@@ -104,7 +106,10 @@ def regress(
             Operators: == != < <= > >=, in, startswith, endswith, contains,
             matches (regex); ``not ...``; ``i`` prefix ignores case; is missing.
         sheet: Excel sheet name.
-        filename: Output file stem (default ``regression_<outcome>``).
+        output_dir: A folder the user asked for, used as is. Leave empty for
+            ``results/medmcp/stats/`` in the workspace.
+        filename: Output file stem the user asked for (default
+            ``regression_<outcome>``).
 
     Returns:
         A :class:`RegressResult`.
@@ -127,6 +132,20 @@ def regress(
         coefficients=_coefficients(fit.coefficients),
         fit={k: num(v, 4) for k, v in fit.fit.items()},
         coefficients_path=write_csv(fit.coefficients, dest),
+        sidecar_paths=sidecars(
+            [dest],
+            tool="regress",
+            sources=[table_path],
+            parameters={
+                "outcome": fit.outcome,
+                "predictors": fit.predictors,
+                "model": model,
+                "subject": subject,
+                "positive": positive,
+                "where": where,
+                "sheet": sheet,
+            },
+        ),
         notes=fit.notes,
         table_notes=table_notes(frame),
         questions=questions(frame),

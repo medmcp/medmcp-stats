@@ -48,7 +48,10 @@ def test_ordinal_two_raters_match_sklearn_and_statsmodels(tmp_path: Path) -> Non
     """All three kappas equal scikit-learn; CI and p equal statsmodels on the crosstab."""
     frame = _grades()
     res = agreement(
-        _write(frame, tmp_path), tmp_path / "out", "ordinal", raters=["reader_a", "reader_b"]
+        _write(frame, tmp_path),
+        "ordinal",
+        raters=["reader_a", "reader_b"],
+        output_dir=tmp_path / "out",
     )
     used = frame.dropna(subset=["reader_a", "reader_b"])
     a, b = used["reader_a"].astype(int), used["reader_b"].astype(int)
@@ -84,15 +87,15 @@ def test_nominal_text_labels_and_long_layout(tmp_path: Path) -> None:
     wide = pd.DataFrame({"id": range(80), "r1": r1, "r2": r2})
     long = wide.melt(id_vars=["id"], var_name="reader", value_name="label")
     res_w = agreement(
-        _write(wide, tmp_path, "w.csv"), tmp_path / "o", "nominal", raters=["r1", "r2"]
+        _write(wide, tmp_path, "w.csv"), "nominal", raters=["r1", "r2"], output_dir=tmp_path / "o"
     )
     res_l = agreement(
         _write(long, tmp_path, "l.csv"),
-        tmp_path / "o",
         "nominal",
         value="label",
         rater_column="reader",
         subject="id",
+        output_dir=tmp_path / "o",
     )
     expected = cohen_kappa_score(r1, r2)
     assert res_w["primary"]["estimate"] == pytest.approx(expected, abs=1e-4)
@@ -110,9 +113,14 @@ def test_ordinal_text_needs_order_and_order_sets_weights(tmp_path: Path) -> None
     frame = pd.DataFrame({"a": np.array(levels)[a], "b": np.array(levels)[b]})
     path = _write(frame, tmp_path)
     with pytest.raises(ValueError, match="order"):
-        agreement(path, tmp_path / "o", "ordinal", raters=["a", "b"])
+        agreement(path, "ordinal", raters=["a", "b"], output_dir=tmp_path / "o")
     res = agreement(
-        path, tmp_path / "o", "ordinal", raters=["a", "b"], order=levels, weighting="linear"
+        path,
+        "ordinal",
+        raters=["a", "b"],
+        order=levels,
+        weighting="linear",
+        output_dir=tmp_path / "o",
     )
     assert res["primary"]["weighting"] == "linear"
     assert res["primary"]["estimate"] == pytest.approx(
@@ -125,11 +133,11 @@ def test_three_raters_fleiss_and_bootstrap(tmp_path: Path) -> None:
     frame = _grades()
     res = agreement(
         _write(frame, tmp_path),
-        tmp_path / "out",
         "nominal",
         raters=["reader_a", "reader_b", "reader_c"],
         n_bootstrap=300,
         seed=11,
+        output_dir=tmp_path / "out",
     )
     used = frame.dropna()
     codes = used[["reader_a", "reader_b", "reader_c"]].to_numpy(dtype=int) - 1
@@ -172,7 +180,10 @@ def test_bland_altman_matches_pingouin_scipy_statsmodels(tmp_path: Path) -> None
     frame = pd.DataFrame({"manual_ml": ref, "auto_ml": new})
     frame.loc[3, "auto_ml"] = np.nan
     res = agreement(
-        _write(frame, tmp_path), tmp_path / "out", "continuous", raters=["auto_ml", "manual_ml"]
+        _write(frame, tmp_path),
+        "continuous",
+        raters=["auto_ml", "manual_ml"],
+        output_dir=tmp_path / "out",
     )
     used = frame.dropna()
     x, y = used["auto_ml"], used["manual_ml"]
@@ -195,8 +206,12 @@ def test_continuous_rejects_three_methods_and_points_to_icc(tmp_path: Path) -> N
     """More than two continuous raters is refused and pointed to intraclass_correlation."""
     frame = pd.DataFrame({"a": [1.0, 2, 3, 4], "b": [1.1, 2, 3, 4], "c": [1, 2.2, 3, 4]})
     with pytest.raises(ValueError, match="intraclass_correlation"):
-        agreement(_write(frame, tmp_path), tmp_path / "o", "continuous", raters=["a", "b", "c"])
-    res = agreement(_write(frame, tmp_path), tmp_path / "o", "continuous", raters=["a", "b"])
+        agreement(
+            _write(frame, tmp_path), "continuous", raters=["a", "b", "c"], output_dir=tmp_path / "o"
+        )
+    res = agreement(
+        _write(frame, tmp_path), "continuous", raters=["a", "b"], output_dir=tmp_path / "o"
+    )
     assert "intraclass_correlation" in res["not_offered"] and "Lin" in res["not_offered"]
     assert "Landis" in res["_render"] and "convention" in res["_render"]
 
@@ -207,10 +222,10 @@ def test_where_filters_rows(tmp_path: Path) -> None:
     frame["site"] = np.where(np.arange(len(frame)) < 50, "A", "B")
     res = agreement(
         _write(frame, tmp_path),
-        tmp_path / "o",
         "ordinal",
         raters=["reader_a", "reader_c"],
         where=["site == A"],
+        output_dir=tmp_path / "o",
     )
     sub = frame[frame["site"] == "A"]
     assert res["n_subjects"] == 50
@@ -233,7 +248,7 @@ def test_make_figure_bland_altman_equals_agreement(ms_table: Path, tmp_path: Pat
         for k, v in (kv.split(" = ") for kv in note.removeprefix("Bland-Altman: ").split(", "))
     }
     res = agreement(
-        ms_table, tmp_path / "agr", "continuous", raters=["nfl_baseline", "nfl_month12"]
+        ms_table, "continuous", raters=["nfl_baseline", "nfl_month12"], output_dir=tmp_path / "agr"
     )
     ba = res["bland_altman"]
     assert ba is not None

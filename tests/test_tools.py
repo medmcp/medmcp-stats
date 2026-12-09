@@ -31,7 +31,7 @@ def _json_safe(result: object) -> None:
 
 def test_describe_table(ms_table: Path, out: Path) -> None:
     """Every column is summarised; ids are flagged, not listed."""
-    result = describe_table(ms_table, out)
+    result = describe_table(ms_table, output_dir=out)
     _json_safe(result)
     by_name = {c["column"]: c for c in result["columns"]}
     assert by_name["patient_id"]["type"] == "text / identifier-like"
@@ -50,7 +50,7 @@ def test_check_assumptions(ms_table: Path) -> None:
 
 def test_compare_groups_long_and_wide(ms_table: Path, out: Path) -> None:
     """Long and wide layouts both work and produce a manuscript sentence."""
-    long = compare_groups(ms_table, out, "lesion_volume_ml", "subtype")
+    long = compare_groups(ms_table, "lesion_volume_ml", "subtype", output_dir=out)
     _json_safe(long)
     assert long["test"] == "Kruskal-Wallis test"
     assert len(long["posthoc"]) == 3
@@ -59,7 +59,7 @@ def test_compare_groups_long_and_wide(ms_table: Path, out: Path) -> None:
     )
     assert Path(long["results_path"]).is_file()
 
-    wide = compare_groups(ms_table, out, ["nfl_baseline", "nfl_month12"], paired=True)
+    wide = compare_groups(ms_table, ["nfl_baseline", "nfl_month12"], paired=True, output_dir=out)
     _json_safe(wide)
     assert wide["paired"] is True
     assert wide["report_sentence"].startswith("nfl_baseline and nfl_month12 differed")
@@ -67,13 +67,15 @@ def test_compare_groups_long_and_wide(ms_table: Path, out: Path) -> None:
 
 def test_compare_groups_with_filter(ms_table: Path, out: Path) -> None:
     """Filters narrow the rows before testing."""
-    result = compare_groups(ms_table, out, "age", "subtype", where=["sex == F"], method="anova")
+    result = compare_groups(
+        ms_table, "age", "subtype", where=["sex == F"], method="anova", output_dir=out
+    )
     assert sum(g["n"] for g in result["groups"]) < 90  # type: ignore[misc]
 
 
 def test_compare_groups_two_groups_gives_mean_difference(ms_table: Path, out: Path) -> None:
     """A t-test reports the mean difference its pingouin CI belongs to, with direction."""
-    result = compare_groups(ms_table, out, "age", "sex", method="welch")
+    result = compare_groups(ms_table, "age", "sex", method="welch", output_dir=out)
     _json_safe(result)
     frame = pd.read_csv(ms_table)
     f, m = frame.loc[frame["sex"] == "F", "age"], frame.loc[frame["sex"] == "M", "age"]
@@ -86,7 +88,7 @@ def test_compare_groups_two_groups_gives_mean_difference(ms_table: Path, out: Pa
     assert ci[0] == pytest.approx(float(ref["CI95"].iloc[0][0]), abs=1e-2)
     assert "mean difference" in result["report_sentence"]
     assert "negligible" in result["_render"] and "confounded" in result["_render"]
-    mw = compare_groups(ms_table, out, "age", "sex", method="mannwhitney")
+    mw = compare_groups(ms_table, "age", "sex", method="mannwhitney", output_dir=out)
     assert mw["mean_difference"] is None
 
 
@@ -100,7 +102,7 @@ def test_correlate(ms_table: Path) -> None:
 
 def test_contingency(ms_table: Path, out: Path) -> None:
     """Counts, test and odds ratio for a 2x2 table."""
-    result = contingency_test(ms_table, out, "relapse", "sex")
+    result = contingency_test(ms_table, "relapse", "sex", output_dir=out)
     _json_safe(result)
     assert result["odds_ratio"] is not None
     assert sum(sum(r.values()) for r in result["observed"].values()) == 90
@@ -109,7 +111,7 @@ def test_contingency(ms_table: Path, out: Path) -> None:
 def test_make_and_restyle_figure(ms_table: Path, out: Path) -> None:
     """A figure, then a restyled version beside it."""
     fig = make_figure(
-        ms_table, out, "box", y="EDSS", x="subtype", significance="stars", y_label="EDSS"
+        ms_table, "box", y="EDSS", x="subtype", significance="stars", y_label="EDSS", output_dir=out
     )
     _json_safe(fig)
     assert fig["figure_path"].endswith(".png")

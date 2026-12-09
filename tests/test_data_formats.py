@@ -305,10 +305,10 @@ def test_limits_next_to_numbers_are_refused(tmp_path: Path, out: Path) -> None:
     rows = [(1 + i % 2, "<60" if i == 3 else 70 + i, 50 + i) for i in range(12)]
     path.write_text("sex,karno,age\n" + "".join(f"{s},{k},{a}\n" for s, k, a in rows))
     with pytest.raises(ValueError, match="limits"):
-        compare_groups(path, out, y="karno", x="sex")
+        compare_groups(path, y="karno", x="sex", output_dir=out)
     with pytest.raises(ValueError, match="not in <60"):
-        regress(path, out, outcome="karno", predictors=["age"])
-    row = next(c for c in describe_table(path, out)["columns"] if c["column"] == "karno")
+        regress(path, outcome="karno", predictors=["age"], output_dir=out)
+    row = next(c for c in describe_table(path, output_dir=out)["columns"] if c["column"] == "karno")
     assert row["type"] == "numbers with text values" and "<60: 1" in str(row["levels"])
     assert "mean" not in row
 
@@ -319,22 +319,22 @@ def test_numeric_identifiers_are_not_summarised(tmp_path: Path, out: Path) -> No
     path.write_text(
         "rownames,Pat-Nr,subject_id,age\n1,1001,7,60\n2,1002,7,71\n3,1003,9,55\n4,1004,9,48\n"
     )
-    by_name = {c["column"]: c for c in describe_table(path, out)["columns"]}
+    by_name = {c["column"]: c for c in describe_table(path, output_dir=out)["columns"]}
     for name in ("rownames", "Pat-Nr", "subject_id"):
         assert by_name[name]["type"] == "identifier (numeric codes)", name
     assert str(by_name["age"]["type"]).startswith("numeric")
-    assert table_one(path, out)["columns"] == ["age"]
+    assert table_one(path, output_dir=out)["columns"] == ["age"]
 
 
 def test_table_one_leaves_out_empty_columns(tmp_path: Path, out: Path) -> None:
     """An all-missing column broke Table 1 with scipy's 'observed has size 0'."""
     path = tmp_path / "t.csv"
     path.write_text("arm,age,biomarker\nA,60,\nB,71,\nA,55,\nB,48,\nA,66,\n")
-    result = table_one(path, out, groupby="arm")
+    result = table_one(path, groupby="arm", output_dir=out)
     assert "biomarker" not in result["columns"]
     assert "no values at all" in " ".join(result["notes"])
     with pytest.raises(ValueError, match="no values at all"):
-        table_one(path, out, groupby="arm", columns=["age", "biomarker"])
+        table_one(path, groupby="arm", columns=["age", "biomarker"], output_dir=out)
 
 
 def _write_xls(path: Path, sheets: dict[str, pd.DataFrame]) -> None:
@@ -358,7 +358,7 @@ def test_legacy_xls(tmp_path: Path, out: Path) -> None:
     assert list(frame.columns) == list(SMALL.columns)
     assert frame["age"].tolist() == SMALL["age"].tolist()
     assert frame["sex"].tolist() == SMALL["sex"].tolist()
-    by_name = {c["column"]: c for c in describe_table(path, out)["columns"]}
+    by_name = {c["column"]: c for c in describe_table(path, output_dir=out)["columns"]}
     assert str(by_name["age"]["type"]).startswith("numeric")
 
 

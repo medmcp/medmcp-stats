@@ -12,6 +12,7 @@ from medmcp_stats.tools._common import (
     TABLE_NOTES_RULE,
     load,
     questions,
+    sidecars,
     table_notes,
     write_csv,
 )
@@ -23,6 +24,7 @@ class ImputeResult(TypedDict):
     Attributes:
         imputed_path: The table with the imputed values (CSV); pass it as
             ``table_path`` to the next tool.
+        sidecar_paths: The ``.json`` sidecar of each written file (sources and settings).
         method: The imputation method, as written in a paper.
         n_rows: Rows in the imputed table (after filtering).
         columns: The columns imputed.
@@ -36,6 +38,7 @@ class ImputeResult(TypedDict):
     """
 
     imputed_path: str
+    sidecar_paths: list[str]
     method: str
     n_rows: int
     columns: list[str]
@@ -50,12 +53,12 @@ class ImputeResult(TypedDict):
 @refuses_overwriting_inputs("table_path")
 def impute(
     table_path: Path,
-    output_dir: Path,
     method: ImputeMethod = "median",
     columns: list[str] | None = None,
     n_neighbors: int = 5,
     where: list[str] | None = None,
     sheet: str | None = None,
+    output_dir: Path | None = None,
     filename: str | None = None,
 ) -> ImputeResult:
     """Fill missing numeric values in a table (scikit-learn) and write an imputed copy.
@@ -64,12 +67,12 @@ def impute(
     agrees. ``median`` is usually safer than ``mean`` for skewed clinical values;
     ``knn`` takes the mean of the most similar rows (on the imputed columns,
     unscaled). The original table is not changed; the imputed copy is written to
-    ``output_dir`` and is the ``table_path`` for the analysis that follows. With
+    ``results/medmcp/stats/<table>_imputed.csv`` (or ``output_dir``) and is the
+    ``table_path`` for the analysis that follows. With
     ``where`` only the matching rows are imputed and written.
 
     Args:
         table_path: Absolute path to the table.
-        output_dir: Workspace directory for the imputed CSV.
         method: ``median``, ``mean``, ``most_frequent`` or ``knn``.
         columns: Numeric columns to impute (default: all numeric columns except
             identifier columns).
@@ -78,17 +81,31 @@ def impute(
             Operators: == != < <= > >=, in, startswith, endswith, contains,
             matches (regex); ``not ...``; ``i`` prefix ignores case; is missing.
         sheet: Excel sheet name.
-        filename: Output file stem (default ``<table>_imputed``).
+        output_dir: A folder the user asked for, used as is. Leave empty for
+            ``results/medmcp/stats/`` in the workspace.
+        filename: Output file stem the user asked for (default ``<table>_imputed``).
 
     Returns:
         An :class:`ImputeResult`.
     """
     frame = load(table_path, sheet, where)
     res = impute_table(frame, method=method, columns=columns, n_neighbors=n_neighbors)
-    dest = output_file(output_dir, filename, f"{Path(table_path).stem}_imputed", ".csv")
+    dest = output_file(output_dir, filename, "imputed", ".csv", source=table_path)
     nonzero = {column: count for column, count in res.filled.items() if count > 0}
     return ImputeResult(
         imputed_path=write_csv(res.frame, dest),
+        sidecar_paths=sidecars(
+            [dest],
+            tool="impute",
+            sources=[table_path],
+            parameters={
+                "method": method,
+                "columns": res.columns,
+                "n_neighbors": n_neighbors if method == "knn" else None,
+                "where": where,
+                "sheet": sheet,
+            },
+        ),
         method=METHOD_NAMES[method] + (f" (k = {n_neighbors})" if method == "knn" else ""),
         n_rows=len(res.frame),
         columns=res.columns,

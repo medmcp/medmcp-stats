@@ -37,12 +37,12 @@ def test_cox_hazard_ratios_match_lifelines(tmp_path: Path) -> None:
     path = _table(tmp_path)
     res = survival_analysis(
         path,
-        tmp_path / "out",
         duration="time",
         event="status",
         event_values=["dead"],
         groups="risk_group",
         covariates=["age"],
+        output_dir=tmp_path / "out",
     )
     cox = res["cox"]
     assert cox is not None and cox["n"] == 119
@@ -71,12 +71,12 @@ def test_cox_unadjusted_group_hazard_ratio(tmp_path: Path) -> None:
     """cox=True without covariates gives the hazard ratio of the group alone."""
     res = survival_analysis(
         _table(tmp_path),
-        tmp_path / "out",
         duration="time",
         event="status",
         event_values=["dead"],
         groups="risk_group",
         cox=True,
+        output_dir=tmp_path / "out",
     )
     assert res["cox"] is not None
     assert res["logrank_p"] is not None  # Kaplan-Meier still reported
@@ -86,10 +86,10 @@ def test_no_cox_unless_asked(tmp_path: Path) -> None:
     """Kaplan-Meier alone by default."""
     res = survival_analysis(
         _table(tmp_path),
-        tmp_path / "out",
         duration="time",
         event="status",
         event_values=["dead"],
+        output_dir=tmp_path / "out",
     )
     assert res["cox"] is None and res["cox_path"] is None
 
@@ -99,9 +99,9 @@ def test_cox_needs_a_term(tmp_path: Path) -> None:
     with pytest.raises(ValueError, match="group column or at least one covariate"):
         survival_analysis(
             _table(tmp_path),
-            tmp_path / "out",
             duration="time",
             event="status",
             event_values=["dead"],
             cox=True,
+            output_dir=tmp_path / "out",
         )
