@@ -26,7 +26,8 @@ ROOT = Path(__file__).resolve().parents[1]
 
 # Write no file at all: the only read-only tools (effect "read_only").
 READ_ONLY = {"check_assumptions", "correlate"}
-# Write their own results into output_dir (effect "writes_new", not destructive).
+# Write their own results (results/medmcp/stats/ or the output_dir named; effect
+# "writes_new", not destructive).
 WRITES_RESULTS = {
     "describe_table",
     "frequencies",

@@ -26,6 +26,11 @@ from typing import ParamSpec, TypeVar, cast
 import numpy as np
 import pandas as pd
 
+from medmcp_stats import _outputs
+
+#: This stack's name in MedMCP's file convention: results go to ``results/medmcp/stats/``.
+STACK = "stats"
+
 # Delimited text; .data and .dat are what UCI-style repositories call their CSVs.
 TEXT_SUFFIXES = (".csv", ".tsv", ".txt", ".tab", ".data", ".dat")
 # Statistics-package files, read with pandas and pyreadstat; value labels applied.
@@ -1335,17 +1340,50 @@ def safe_stem(text: str) -> str:
     return stem[:80] or "figure"
 
 
-def output_file(
-    output_dir: str | Path, filename: str | None, default_stem: str, suffix: str
-) -> Path:
-    """Return ``output_dir/<name><suffix>``, keeping *filename* inside *output_dir*.
+# What a caller's ``filename`` may end in: the formats this stack writes. Only these
+# are taken off (``table1.csv`` -> ``table1``); other dots stay (``v1.2`` -> ``v1_2``).
+_OUTPUT_EXTENSIONS = (
+    ".plot.json",
+    ".csv",
+    ".md",
+    ".png",
+    ".svg",
+    ".pdf",
+    ".tiff",
+    ".tif",
+    ".json",
+)
 
-    A path-like filename is reduced to its last component, so writes never leave
-    the output directory.
+
+def output_file(
+    output_dir: str | Path | None,
+    filename: str | None,
+    default_stem: str,
+    suffix: str,
+    *,
+    source: str | Path | None = None,
+) -> Path:
+    """Return ``<folder>/<name><suffix>`` following MedMCP's file convention.
+
+    The folder is *output_dir* as the caller gave it, or else
+    ``<workspace>/results/medmcp/stats/`` (created either way). The name is the
+    caller's *filename* (without the extension of a format this stack writes: a
+    tool adds its own extensions), or else *default_stem*, preceded by the stem of
+    *source* when the result is made from one table (``ms_imputed``). A path-like
+    filename is reduced to its last component, so writes never leave the folder.
     """
-    out = Path(output_dir)
-    out.mkdir(parents=True, exist_ok=True)
-    stem = safe_stem(Path(filename).stem) if filename else safe_stem(default_stem)
+    out = _outputs.results_dir(STACK, output_dir)
+    if filename:
+        name = Path(filename).name
+        for ext in _OUTPUT_EXTENSIONS:
+            if name.lower().endswith(ext) and len(name) > len(ext):
+                name = name[: -len(ext)]
+                break
+        stem = safe_stem(name)
+    elif source is not None:
+        stem = safe_stem(f"{_outputs.source_stem(source)}_{default_stem}")
+    else:
+        stem = safe_stem(default_stem)
     return out / f"{stem}{suffix}"
 
 

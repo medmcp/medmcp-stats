@@ -42,7 +42,10 @@ def test_ols_matches_statsmodels_and_encodes_categorical(tmp_path: Path) -> None
     """Coefficients equal statsmodels on the same rows; Sex is coded against F."""
     path = _table(tmp_path)
     result = regress(
-        path, tmp_path / "out", outcome="EDSS", predictors=["lesion volume (mL)", "Age", "Sex"]
+        path,
+        outcome="EDSS",
+        predictors=["lesion volume (mL)", "Age", "Sex"],
+        output_dir=tmp_path / "out",
     )
     assert result["model"].startswith("linear regression")
     assert result["n"] == 89
@@ -64,10 +67,10 @@ def test_ordinal_model_for_edss(tmp_path: Path) -> None:
     """Ordinal regression fits EDSS and reports predictor coefficients (no cut-points)."""
     result = regress(
         _table(tmp_path),
-        tmp_path / "out",
         outcome="EDSS",
         predictors=["lesion volume (mL)", "Age"],
         model="ordinal",
+        output_dir=tmp_path / "out",
     )
     assert result["model"].startswith("ordinal")
     terms = {str(row["term"]) for row in result["coefficients"]}
@@ -78,11 +81,11 @@ def test_logistic_codes_the_positive_value(tmp_path: Path) -> None:
     """A two-valued text outcome is coded as asked, and the coding is reported."""
     result = regress(
         _table(tmp_path),
-        tmp_path / "out",
         outcome="Sex",
         predictors=["lesion volume (mL)", "Age"],
         model="logistic",
         positive="F",
+        output_dir=tmp_path / "out",
     )
     assert result["n"] == 89
     assert any("Sex = F is coded 1" in n for n in result["notes"])
@@ -92,7 +95,11 @@ def test_logistic_rejects_more_than_two_values(tmp_path: Path) -> None:
     """A many-valued outcome is refused for logistic regression."""
     with pytest.raises(ValueError, match="two values"):
         regress(
-            _table(tmp_path), tmp_path / "out", outcome="EDSS", predictors=["Age"], model="logistic"
+            _table(tmp_path),
+            outcome="EDSS",
+            predictors=["Age"],
+            model="logistic",
+            output_dir=tmp_path / "out",
         )
 
 
@@ -100,14 +107,16 @@ def test_mixedlm_needs_and_uses_the_subject(tmp_path: Path) -> None:
     """Mixed-effects model fits with a subject grouping for repeated measures."""
     path = _table(tmp_path, longitudinal=True)
     with pytest.raises(ValueError, match="subject"):
-        regress(path, tmp_path / "out", outcome="EDSS", predictors=["Age"], model="mixedlm")
+        regress(
+            path, outcome="EDSS", predictors=["Age"], model="mixedlm", output_dir=tmp_path / "out"
+        )
     result = regress(
         path,
-        tmp_path / "out",
         outcome="EDSS",
         predictors=["lesion volume (mL)", "Age"],
         model="mixedlm",
         subject="subject_id",
+        output_dir=tmp_path / "out",
     )
     terms = {str(row["term"]) for row in result["coefficients"]}
     assert "lesion volume (mL)" in terms

@@ -34,7 +34,7 @@ def _table(tmp_path: Path) -> Path:
 def test_counts_match_pandas_with_missing_row(tmp_path: Path) -> None:
     """Counts, ranks and percentages equal value_counts; empty cells are one (missing) row."""
     path = _table(tmp_path)
-    res = frequencies(path, tmp_path / "out", ["tumour"])
+    res = frequencies(path, ["tumour"], output_dir=tmp_path / "out")
     raw = pd.read_csv(path)["tumour"]
     expected = raw.value_counts(dropna=True)
     rows = {r["value"]: r for r in res["frequencies"]}
@@ -55,7 +55,7 @@ def test_counts_match_pandas_with_missing_row(tmp_path: Path) -> None:
 
 def test_top_pools_the_rest_and_notes_ties(tmp_path: Path) -> None:
     """top=3 keeps three, pools the rest into one row, and says lung/ovary tie at the cut."""
-    res = frequencies(_table(tmp_path), tmp_path / "out", ["tumour"], top=3)
+    res = frequencies(_table(tmp_path), ["tumour"], top=3, output_dir=tmp_path / "out")
     values = [r["value"] for r in res["frequencies"]]
     assert values == ["colon", "breast", "lung", "(other: 3 categories)", "(missing)"]
     other = res["frequencies"][3]
@@ -66,7 +66,7 @@ def test_top_pools_the_rest_and_notes_ties(tmp_path: Path) -> None:
 def test_groupby_percentages_within_group(tmp_path: Path) -> None:
     """With groupby every group's rows add up to its n and to 100 %."""
     path = _table(tmp_path)
-    res = frequencies(path, tmp_path / "out", ["tumour"], groupby="sex")
+    res = frequencies(path, ["tumour"], groupby="sex", output_dir=tmp_path / "out")
     raw = pd.read_csv(path)
     assert res["groups"] == {k: int(v) for k, v in raw["sex"].value_counts().sort_index().items()}
     for g, n in res["groups"].items():
@@ -79,16 +79,18 @@ def test_groupby_percentages_within_group(tmp_path: Path) -> None:
 
 def test_where_filters_rows(tmp_path: Path) -> None:
     """Rows are filtered with where before counting."""
-    res = frequencies(_table(tmp_path), tmp_path / "out", ["sex"], where=["tumour == breast"])
+    res = frequencies(
+        _table(tmp_path), ["sex"], where=["tumour == breast"], output_dir=tmp_path / "out"
+    )
     assert res["n"] == 25
 
 
 def test_writes_next_to_the_table_and_refuses_id_columns(tmp_path: Path) -> None:
     """Results may go next to the table, as for every other tool; an id column is not listed."""
     path = _table(tmp_path)
-    beside = frequencies(path, path.parent, ["tumour"])
+    beside = frequencies(path, ["tumour"], output_dir=path.parent)
     assert Path(beside["csv_path"]).parent == path.parent
     with pytest.raises(ValueError, match="identifies patients"):
-        frequencies(path, tmp_path / "out", ["patient_id"])
+        frequencies(path, ["patient_id"], output_dir=tmp_path / "out")
     with pytest.raises(ValueError, match="top"):
-        frequencies(path, tmp_path / "out", ["tumour"], top=0)
+        frequencies(path, ["tumour"], top=0, output_dir=tmp_path / "out")

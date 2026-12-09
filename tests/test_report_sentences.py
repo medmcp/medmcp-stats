@@ -32,7 +32,9 @@ def _table(tmp_path: Path) -> Path:
 
 def test_contingency_sentence_names_test_effect_and_n(tmp_path: Path) -> None:
     """2x2: test, p, Cramér's V, odds ratio with CI and n in one sentence."""
-    res = contingency_test(_table(tmp_path), tmp_path / "out", rows="exposed", columns="outcome")
+    res = contingency_test(
+        _table(tmp_path), rows="exposed", columns="outcome", output_dir=tmp_path / "out"
+    )
     s = res["report_sentence"]
     assert s.startswith("exposed and outcome were associated (")
     assert "Cramér's V" in s and "odds ratio" in s and "95% CI" in s and "n = 60" in s
@@ -41,7 +43,10 @@ def test_contingency_sentence_names_test_effect_and_n(tmp_path: Path) -> None:
 def test_bland_altman_sentence_gives_bias_and_limits(tmp_path: Path) -> None:
     """Continuous: bias with CI and the limits of agreement."""
     res = agreement(
-        _table(tmp_path), tmp_path / "out", raters=["method_a", "method_b"], scale="continuous"
+        _table(tmp_path),
+        raters=["method_a", "method_b"],
+        scale="continuous",
+        output_dir=tmp_path / "out",
     )
     s = res["report_sentence"]
     assert s.startswith("The mean difference method_a − method_b was ")
@@ -51,7 +56,10 @@ def test_bland_altman_sentence_gives_bias_and_limits(tmp_path: Path) -> None:
 def test_kappa_sentence_names_statistic_band_and_agreement(tmp_path: Path) -> None:
     """Ordinal: the weighted kappa, its CI, the Landis & Koch band and percent agreement."""
     res = agreement(
-        _table(tmp_path), tmp_path / "out", raters=["reader_1", "reader_2"], scale="ordinal"
+        _table(tmp_path),
+        raters=["reader_1", "reader_2"],
+        scale="ordinal",
+        output_dir=tmp_path / "out",
     )
     s = res["report_sentence"]
     assert s.startswith("Agreement between reader_1, reader_2 was")

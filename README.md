@@ -44,6 +44,13 @@ series, which patients, merging imaging biomarkers onto the clinical table — i
 - **Restyle without re-analysis.** Each figure is saved with its recipe
   (`<name>.plot.json`); `restyle_figure` changes colours, labels, group order,
   size, font or significance marks and writes `_v2`, `_v3` … beside the original.
+- **Results in one place, each with its provenance.** Tables and figures go to
+  `<workspace>/results/medmcp/stats/` (MedMCP's file convention, see
+  [NAMING.md in medmcp-template](https://github.com/medmcp/medmcp-template/blob/main/NAMING.md)),
+  never into the data folder. A folder (`output_dir`) or name (`filename`) the
+  user asks for is used as given. Every table and figure gets a `.json` sidecar
+  beside it (the table it was made from, the tool, its settings, the stack
+  version), and every tool returns the paths it wrote.
 - **Draft text for the manuscript.** Figures return a draft legend (what the marks
   show, the test, the correction, n per group); tests return a results sentence
   with the statistic, p-value, effect size and group summaries.
@@ -60,7 +67,7 @@ series, which patients, merging imaging biomarkers onto the clinical table — i
 | Tool name | Description | Inputs | Outputs |
 |---|---|---|---|
 | `describe_table` | Column overview and data-quality report: type, missing values (n, %), numeric summary with skewness, or level counts; per group with `group_by` (a column) or `groups` (label → filter conditions, e.g. groups encoded in an id prefix). | table, optional filters, `group_by` / `groups` | per-column (per-group) summary + CSV |
-| `frequencies` | Value counts of one or more categorical columns (pandas `value_counts`): n, % of all rows and % of non-missing, most frequent first; empty cells as their own `(missing)` row; 'Unknown' / 'Not Reported' labels kept as categories and named in a note; optional `top` N (the rest pooled into one row, ties at the cut noted), `groupby` and `where`. Refuses identifier columns and the table's own folder as output. | table, columns, optional `groupby`, `top`, filters | count table + CSV |
+| `frequencies` | Value counts of one or more categorical columns (pandas `value_counts`): n, % of all rows and % of non-missing, most frequent first; empty cells as their own `(missing)` row; 'Unknown' / 'Not Reported' labels kept as categories and named in a note; optional `top` N (the rest pooled into one row, ties at the cut noted), `groupby` and `where`. Refuses identifier columns. | table, columns, optional `groupby`, `top`, filters | count table + CSV |
 | `table_one` | Table 1 of patient characteristics (tableone): mean (SD), or median [Q1,Q3] for `nonnormal` columns, n (%), missing counts; by group with a p-value and the test per row. Identifier columns are left out. | table, optional `groupby`, columns, `nonnormal` | Table 1 as Markdown + CSV |
 | `check_assumptions` | Shapiro-Wilk per group (or paired differences), Levene, and the test they point to. | table, outcome, group / paired columns | normality table, recommendation |
 | `compare_groups` | t-test, Welch, Mann-Whitney, paired t, Wilcoxon; one-way, Welch and repeated-measures ANOVA, Kruskal-Wallis, Friedman; post-hoc Tukey, Games-Howell, Dunn or corrected pairwise tests. | table, outcome, group (long or wide layout), method | statistic, p, effect size, mean difference with its 95% CI and direction (t-tests), group table, post-hoc, results sentence + CSV |
@@ -72,7 +79,7 @@ series, which patients, merging imaging biomarkers onto the clinical table — i
 | `survival_analysis` | Kaplan-Meier median survival (95% CI) per group, log-rank test, and the curve with numbers at risk; with `covariates` or `cox=True` a Cox proportional-hazards model with hazard ratios and the proportional-hazards test per term (lifelines). Events may be text (`event_values=["Deceased"]`); censored rows may keep their time in another column (`censor_duration`). | table, duration, event, groups, covariates | `km_*.{png,svg,pdf}`, `km_*_summary.csv`, `km_*_cox.csv` |
 | `impute` | Fill missing numeric values (scikit-learn: mean, median, most frequent, k-nearest neighbours) in a copy of the table, with the count filled per column. | table, method, columns | `<table>_imputed.csv` |
 | `adjust_pvalues` | Benjamini-Hochberg or Benjamini-Yekutieli FDR, Holm or Bonferroni correction of one family of p-values (statsmodels `multipletests`); how many survive. Bounds such as `<0.001` are refused, not dropped. | results table + p column, or a list of p-values; method | adjusted p per test, counts + CSV |
-| `forest_plot` | Forest plot drawn from the estimates and CIs already in a results table (regression CSV, Cox summary); null line at 0, or at 1 on a log axis for ratios. Computes nothing. | results table, estimate / CI / label columns (found by usual names) | `forest_*.{png,svg,pdf}`, caption |
+| `forest_plot` | Forest plot drawn from the estimates and CIs already in a results table (regression CSV, Cox summary); null line at 0, or at 1 on a log axis for ratios. Computes nothing. | results table, estimate / CI / label columns (found by usual names) | `<table>_forest.{png,svg,pdf}`, caption |
 | `power_analysis` | Sample size for a target power, or power for a planned n: two-sample t, paired t, one-way ANOVA, two proportions (statsmodels), correlation (pingouin). Refuses to serve as "observed power" for a finished study. | design, standardised effect size given directly (Cohen's d, d_z, f, r) or two proportions, power or n, alpha | n per group and total, reached power, protocol sentence, optional power curve |
 | `diagnostic_performance` | Accuracy against a reference standard: confusion matrix, sensitivity, specificity, PPV, NPV, accuracy with Wilson CIs (scikit-learn, statsmodels); ROC + AUC with a seeded BCa bootstrap CI (patient-level with an id column; scipy); calibration curve + Brier score and decision curve (scikit-learn, dcurves) for predicted probabilities. Thresholds must be pre-specified; no DeLong. | table, reference column, binary prediction or score (+ threshold), id column | metrics + CIs, AUC + CI, `*_roc`, `*_calibration`, `*_decision_curve` figures, CSVs |
 | `agreement` | Inter-/intra-reader or method agreement. Categorical: Cohen's kappa for two raters (unweighted; ordinal grades also linear and quadratic, the pre-specified weighting first; scikit-learn) with asymptotic 95% CI and p (statsmodels), Fleiss' kappa for three or more (statsmodels, BCa bootstrap CI via scipy), percent agreement as a count with Wilson CI; Landis & Koch bands labelled as a convention. Continuous: Bland-Altman bias and 95% limits of agreement with their CIs and the plot (pingouin). No Lin's CCC or Krippendorff's alpha (the ICC is `intraclass_correlation`). | table (raters as columns, or long: value + rater + subject), scale, order, weighting | kappa + CI, percent agreement, crosstab, bias + limits + CIs, `*_bland_altman.{png,svg,pdf}`, CSVs |
@@ -88,7 +95,7 @@ compare_groups      EDSS by subtype ─────────▶ H(2), p, ε²
 make_figure         box, significance=stars ─▶ box_EDSS_by_subtype.{png,svg,pdf}
 restyle_figure      colours, y label, order ─▶ box_EDSS_by_subtype_v2.{png,svg,pdf}
 regress             EDSS ~ volume + age, ordinal ▶ coefficients + CSV
-forest_plot         regression CSV ──────────▶ forest_*.{png,svg,pdf}
+forest_plot         regression CSV ──────────▶ regression_EDSS_forest.{png,svg,pdf}
 ```
 
 ### Bundled tools

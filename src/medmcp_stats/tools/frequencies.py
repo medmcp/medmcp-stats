@@ -13,6 +13,7 @@ from medmcp_stats.tools._common import (
     load,
     questions,
     records,
+    sidecars,
     table_notes,
     write_csv,
 )
@@ -32,6 +33,8 @@ class FrequencyResult(TypedDict):
             categories and the total. ``(missing)`` counts empty or NA cells;
             ``(other: k categories)`` pools the categories beyond ``top``.
         csv_path: The same table as CSV.
+        sidecar_paths: The ``.json`` sidecar of each written file (its sources
+            and settings).
         notes: Categories that mean unknown, ties at the top-N cut, rows without a
             group.
         table_notes: How the table was read and how many rows each filter kept.
@@ -47,6 +50,7 @@ class FrequencyResult(TypedDict):
     top: int | None
     frequencies: list[dict[str, object]]
     csv_path: str
+    sidecar_paths: list[str]
     notes: list[str]
     table_notes: list[str]
     questions: list[str]
@@ -56,12 +60,12 @@ class FrequencyResult(TypedDict):
 @refuses_overwriting_inputs("table_path")
 def frequencies(
     table_path: Path,
-    output_dir: Path,
     columns: list[str],
     groupby: str | None = None,
     top: int | None = None,
     where: list[str] | None = None,
     sheet: str | None = None,
+    output_dir: Path | None = None,
     filename: str | None = None,
 ) -> FrequencyResult:
     """Count the categories of one or more columns: n and % per value (value counts).
@@ -83,8 +87,6 @@ def frequencies(
 
     Args:
         table_path: Absolute path to the table.
-        output_dir: Results folder (the one the user named, or one outside the
-            data); never the dataset folder holding the table.
         columns: Categorical columns to count.
         groupby: Column to count within (e.g. ``sex``).
         top: Keep only the N most frequent categories per column (and group).
@@ -92,7 +94,10 @@ def frequencies(
             Operators: == != < <= > >=, in, startswith, endswith, contains,
             matches (regex); ``not ...``; ``i`` prefix ignores case; is missing.
         sheet: Excel sheet name.
-        filename: Output file stem (default ``frequencies_<columns>``).
+        output_dir: A folder the user asked for, used as is. Leave empty for
+            ``results/medmcp/stats/`` in the workspace.
+        filename: Output file stem the user asked for (default
+            ``frequencies_<columns>``).
 
     Returns:
         A :class:`FrequencyResult`.
@@ -104,6 +109,18 @@ def frequencies(
     )
     path = output_file(output_dir, filename, default, ".csv")
     csv_path = write_csv(res.table, path)
+    sidecar_paths = sidecars(
+        [csv_path],
+        tool="frequencies",
+        sources=[table_path],
+        parameters={
+            "columns": res.columns,
+            "groupby": res.groupby,
+            "top": top,
+            "where": where,
+            "sheet": sheet,
+        },
+    )
     return FrequencyResult(
         n=res.n,
         columns=res.columns,
@@ -112,6 +129,7 @@ def frequencies(
         top=top,
         frequencies=records(res.table, 1),
         csv_path=csv_path,
+        sidecar_paths=sidecar_paths,
         notes=res.notes,
         table_notes=table_notes(frame),
         questions=questions(frame),

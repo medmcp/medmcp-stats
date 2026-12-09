@@ -164,11 +164,11 @@ def test_describe_groups_by_conditions(tbi_table: Path, out: Path) -> None:
     """Groups from the id prefix: per-group n, missingness and summaries (pandas)."""
     result = describe_table(
         tbi_table,
-        out,
         groups={
             "TBI": "participant_id startswith sub-tbi",
             "control": ["participant_id startswith sub-control"],
         },
+        output_dir=out,
     )
     assert result["group_by"] == "groups"
     assert [(g["group"], g["n_rows"]) for g in result["groups"]] == [("TBI", 7), ("control", 6)]
@@ -188,7 +188,7 @@ def test_describe_groups_by_conditions(tbi_table: Path, out: Path) -> None:
 
 def test_describe_group_by_column_with_missing(tbi_table: Path, out: Path) -> None:
     """group_by a column: its levels in order, empty cells as their own group, noted."""
-    result = describe_table(tbi_table, out, group_by="SEX")
+    result = describe_table(tbi_table, group_by="SEX", output_dir=out)
     assert result["group_by"] == "sex"
     assert [(g["group"], g["n_rows"]) for g in result["groups"]] == [
         ("F", 6),
@@ -206,7 +206,7 @@ def test_describe_group_by_column_with_missing(tbi_table: Path, out: Path) -> No
 
 def test_group_by_an_id_asks_and_suggests_prefixes(tbi_table: Path, out: Path) -> None:
     """Grouping by an identifier is not done; the question offers the id prefixes."""
-    result = describe_table(tbi_table, out, group_by="participant_id")
+    result = describe_table(tbi_table, group_by="participant_id", output_dir=out)
     assert result["group_by"] is None and result["groups"] == []
     (question,) = result["questions"]
     assert "sub-tbi (7 rows), sub-control (6 rows)" in question
@@ -218,17 +218,19 @@ def test_overlapping_and_empty_groups_are_asked_about(tbi_table: Path, out: Path
     """Rows in two groups, a group with no rows, and unassigned rows are not guessed."""
     result = describe_table(
         tbi_table,
-        out,
         groups={
             "all": "participant_id startswith sub-",
             "tbi": "participant_id contains tbi",
             "typo": "participant_id startswith sub-ctrl",
         },
+        output_dir=out,
     )
     text = " ".join(result["questions"])
     assert "7 row(s) fall in more than one group" in text
     assert "'typo' matched no rows" in text
-    result = describe_table(tbi_table, out, groups={"tbi": "participant_id contains tbi"})
+    result = describe_table(
+        tbi_table, groups={"tbi": "participant_id contains tbi"}, output_dir=out
+    )
     assert result["notes"] == ["6 row(s) are in none of the groups."]
     assert "none of the groups" in result["questions"][0]
 
@@ -236,15 +238,19 @@ def test_overlapping_and_empty_groups_are_asked_about(tbi_table: Path, out: Path
 def test_group_by_and_groups_together_are_refused(tbi_table: Path, out: Path) -> None:
     """One way of grouping per call."""
     with pytest.raises(ValueError, match="not both"):
-        describe_table(tbi_table, out, group_by="sex", groups={"a": "sex == F"})
+        describe_table(tbi_table, group_by="sex", groups={"a": "sex == F"}, output_dir=out)
 
 
 def test_where_questions_reach_every_tool(ms_table: Path, out: Path) -> None:
     """A filter keeping few rows is asked about in other tools' results too."""
-    result = frequencies(ms_table, out, ["subtype"], where=["patient_id istartswith p00"])
+    result = frequencies(
+        ms_table, ["subtype"], where=["patient_id istartswith p00"], output_dir=out
+    )
     assert result["questions"] and "rows" in result["questions"][0]
     assert any("istartswith" in n for n in result["table_notes"])
-    res = compare_groups(ms_table, out, "age", "subtype", where=["patient_id matches [0-4]$"])
+    res = compare_groups(
+        ms_table, "age", "subtype", where=["patient_id matches [0-4]$"], output_dir=out
+    )
     assert res["questions"] == []
 
 
@@ -340,6 +346,6 @@ def test_a_column_named_group_is_not_called_group_groups(tmp_path: Path) -> None
     ).to_csv(table, index=False)
     out = tmp_path / "out"
     out.mkdir()
-    result = compare_groups(table, out, "EF", "Group")
+    result = compare_groups(table, "EF", "Group", output_dir=out)
     assert "between groups" in result["report_sentence"]
     assert "Group groups" not in result["report_sentence"]

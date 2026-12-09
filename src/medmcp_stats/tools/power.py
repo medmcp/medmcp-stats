@@ -16,7 +16,7 @@ from medmcp_stats.engine.power import (
     plot_power_curve,
     solve,
 )
-from medmcp_stats.tools._common import num
+from medmcp_stats.tools._common import num, sidecars
 
 POST_HOC = (
     "Power is for planning. Never compute 'observed' or post-hoc power from the "
@@ -42,6 +42,9 @@ class PowerAnalysisResult(TypedDict):
         library: The library function that computed the numbers.
         report_sentence: A sample-size sentence for a protocol or methods section.
         figure_path: Power curve (PNG) when output_dir was given.
+        files: The power curve as PNG, SVG and PDF (empty without output_dir).
+        sidecar_paths: The ``.json`` sidecar of the power curve (empty without
+            output_dir).
         notes: How the effect size was obtained and other caveats.
         _render: Mandatory display instructions for this result.
     """
@@ -58,6 +61,8 @@ class PowerAnalysisResult(TypedDict):
     library: str
     report_sentence: str
     figure_path: str | None
+    files: dict[str, str]
+    sidecar_paths: list[str]
     notes: list[str]
     _render: str
 
@@ -110,7 +115,9 @@ def power_analysis(
         sided: ``two-sided`` (default) or ``one-sided``.
         ratio: Size of group 2 relative to group 1 (two-group designs).
         k_groups: Number of groups (ANOVA).
-        output_dir: Workspace directory for a power curve; leave empty for none.
+        output_dir: A folder for a power curve, used as is (``power_<design>``
+            with a ``.json`` sidecar); leave empty for none. The convention's
+            folder is ``<workspace>/results/medmcp/stats/``.
 
     Returns:
         A :class:`PowerAnalysisResult`.
@@ -151,9 +158,30 @@ def power_analysis(
         f"at α = {alpha} (computed with {LIBRARY[design]})."
     )
     figure: str | None = None
+    files: dict[str, str] = {}
+    sidecar_paths: list[str] = []
+    # The curve is drawn only on request: no output_dir, no file (as before the
+    # file convention; the default place would otherwise write on every call).
     if output_dir is not None:
         stem = output_file(output_dir, None, f"power_{design}", "")
-        figure = plot_power_curve(res, stem, ratio=ratio, k_groups=k_groups)["png"]
+        files = plot_power_curve(res, stem, ratio=ratio, k_groups=k_groups)
+        figure = files["png"]
+        sidecar_paths = sidecars(
+            [figure],
+            tool="power_analysis",
+            sources=[],
+            parameters={
+                "design": design,
+                "effect_size": es,
+                "proportions": proportions,
+                "power": power,
+                "n": n,
+                "alpha": alpha,
+                "sided": sided,
+                "ratio": ratio,
+                "k_groups": k_groups if design == "anova" else None,
+            },
+        )
     return PowerAnalysisResult(
         design=DESIGN_NAMES[design],
         solved_for=res.solved_for,
@@ -167,6 +195,8 @@ def power_analysis(
         library=LIBRARY[design],
         report_sentence=sentence,
         figure_path=figure,
+        files=files,
+        sidecar_paths=sidecar_paths,
         notes=notes,
         _render=(
             "DISPLAY RULES — follow exactly:\n"

@@ -7,7 +7,14 @@ from typing import TypedDict
 
 from medmcp_stats.engine.data import output_file, refuses_overwriting_inputs, writable_output
 from medmcp_stats.engine.table_one import table_one as build_table_one
-from medmcp_stats.tools._common import PRIVACY, TABLE_NOTES_RULE, load, questions, table_notes
+from medmcp_stats.tools._common import (
+    PRIVACY,
+    TABLE_NOTES_RULE,
+    load,
+    questions,
+    sidecars,
+    table_notes,
+)
 
 
 class TableOneResult(TypedDict):
@@ -23,6 +30,8 @@ class TableOneResult(TypedDict):
         table: The Table 1 as Markdown.
         csv_path: The Table 1 as CSV.
         markdown_path: The Table 1 as Markdown file.
+        sidecar_paths: The ``.json`` sidecar of the CSV and Markdown (one, as
+            they share a stem): sources and settings.
         notes: Columns left out and rows without a group.
         table_notes: How the table was read and how many rows each filter kept.
         questions: Questions for the user before the result is interpreted (a
@@ -39,6 +48,7 @@ class TableOneResult(TypedDict):
     table: str
     csv_path: str
     markdown_path: str
+    sidecar_paths: list[str]
     notes: list[str]
     table_notes: list[str]
     questions: list[str]
@@ -48,13 +58,13 @@ class TableOneResult(TypedDict):
 @refuses_overwriting_inputs("table_path")
 def table_one(
     table_path: Path,
-    output_dir: Path,
     groupby: str | None = None,
     columns: list[str] | None = None,
     categorical: list[str] | None = None,
     nonnormal: list[str] | None = None,
     where: list[str] | None = None,
     sheet: str | None = None,
+    output_dir: Path | None = None,
     filename: str | None = None,
 ) -> TableOneResult:
     """Build a Table 1 (patient characteristics) from a table, optionally by group.
@@ -70,7 +80,6 @@ def table_one(
 
     Args:
         table_path: Absolute path to the table.
-        output_dir: Workspace directory for the CSV and Markdown.
         groupby: Column to stratify by (e.g. ``sex``, ``treatment``).
         columns: Variables to include (default: numeric columns and categorical
             columns with at most 20 levels, without identifier columns).
@@ -81,7 +90,10 @@ def table_one(
             Operators: == != < <= > >=, in, startswith, endswith, contains,
             matches (regex); ``not ...``; ``i`` prefix ignores case; is missing.
         sheet: Excel sheet name.
-        filename: Output file stem (default ``table1`` or ``table1_by_<group>``).
+        output_dir: A folder the user asked for, used as is. Leave empty for
+            ``results/medmcp/stats/`` in the workspace.
+        filename: Output file stem the user asked for (default ``table1`` or
+            ``table1_by_<group>``); ``.csv`` and ``.md`` are added.
 
     Returns:
         A :class:`TableOneResult`.
@@ -100,6 +112,19 @@ def table_one(
     rendered.to_csv(writable_output(csv_path))
     markdown = str(fit.table.tabulate(tablefmt="github"))
     writable_output(markdown_path).write_text(markdown + "\n")
+    sidecar_paths = sidecars(
+        [csv_path],
+        tool="table_one",
+        sources=[table_path],
+        parameters={
+            "groupby": fit.groupby,
+            "columns": fit.columns,
+            "categorical": fit.categorical,
+            "nonnormal": fit.nonnormal,
+            "where": where,
+            "sheet": sheet,
+        },
+    )
     return TableOneResult(
         n=fit.n,
         groupby=fit.groupby,
@@ -110,6 +135,7 @@ def table_one(
         table=markdown,
         csv_path=str(csv_path),
         markdown_path=str(markdown_path),
+        sidecar_paths=sidecar_paths,
         notes=fit.notes,
         table_notes=table_notes(frame),
         questions=questions(frame),

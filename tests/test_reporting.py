@@ -35,7 +35,7 @@ def _regression_csv(tmp_path: Path) -> Path:
 @pytest.mark.parametrize("method", ["fdr_bh", "bonferroni", "holm", "fdr_by"])
 def test_adjusted_p_equal_statsmodels(tmp_path: Path, method: str) -> None:
     """Every adjusted p-value and decision equals multipletests on the same list."""
-    res = adjust_pvalues(tmp_path, p_values=P, method=method)  # type: ignore[arg-type]
+    res = adjust_pvalues(p_values=P, method=method, output_dir=tmp_path)  # type: ignore[arg-type]
     reject, p_adj, _, _ = multipletests(P, alpha=0.05, method=method)
     got = [float(t["p_adjusted"]) for t in res["tests"]]  # type: ignore[arg-type]
     assert got == pytest.approx(list(p_adj), abs=1e-6)
@@ -50,19 +50,25 @@ def test_table_family_excludes_rows_by_where(tmp_path: Path) -> None:
     path = tmp_path / "p.csv"
     pd.DataFrame({"outcome": list("ABCDEFGHIJ"), "p": P}).to_csv(path, index=False)
     res = adjust_pvalues(
-        tmp_path, table_path=path, p_column="p", label_column="outcome", where=["outcome != A"]
+        table_path=path,
+        p_column="p",
+        label_column="outcome",
+        where=["outcome != A"],
+        output_dir=tmp_path,
     )
     assert res["n_tests"] == 9
     assert multipletests(P[1:], method="fdr_bh")[1][0] == pytest.approx(
         res["tests"][0]["p_adjusted"], abs=1e-6
     )
     with pytest.raises(ValueError, match=r"<0\.001"):
-        adjust_pvalues(tmp_path, table_path=_regression_csv(tmp_path), p_column="p_value")
+        adjust_pvalues(
+            table_path=_regression_csv(tmp_path), p_column="p_value", output_dir=tmp_path
+        )
 
 
 def test_forest_plot_from_regression_csv(tmp_path: Path) -> None:
     """Coefficients are drawn as given, with a null line at 0 and no intercept."""
-    res = forest_plot(_regression_csv(tmp_path), tmp_path / "out")
+    res = forest_plot(_regression_csv(tmp_path), output_dir=tmp_path / "out")
     assert res["scale"] == "difference"
     assert res["columns"]["estimate"] == "coef"
     assert [r["label"] for r in res["rows"]] == ["age", "sex[T.M]", "lesion_volume"]
@@ -81,7 +87,7 @@ def test_forest_plot_from_cox_summary_uses_ratio_scale(tmp_path: Path) -> None:
     cph = CoxPHFitter().fit(df, "T", "E")
     path = tmp_path / "cox.csv"
     cph.summary.reset_index().to_csv(path, index=False)
-    res = forest_plot(path, tmp_path / "out", p_column="p")
+    res = forest_plot(path, p_column="p", output_dir=tmp_path / "out")
     assert res["scale"] == "ratio"
     assert res["columns"]["estimate"] == "exp(coef)"
     got = {r["label"]: r["estimate"] for r in res["rows"]}
@@ -95,7 +101,7 @@ def test_forest_plot_flags_mismatched_columns(tmp_path: Path) -> None:
     pd.DataFrame({"term": ["x"], "coef": [-0.2], "ci_low": [0.7], "ci_high": [0.95]}).to_csv(
         path, index=False
     )
-    res = forest_plot(path, tmp_path / "out")
+    res = forest_plot(path, output_dir=tmp_path / "out")
     assert any(n.startswith("WARNING") for n in res["notes"])
     with pytest.raises(ValueError, match="positive"):
-        forest_plot(path, tmp_path / "out", scale="ratio")
+        forest_plot(path, scale="ratio", output_dir=tmp_path / "out")

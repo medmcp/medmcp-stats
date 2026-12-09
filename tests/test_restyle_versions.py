@@ -10,7 +10,7 @@ _BASE = "box_EDSS_by_subtype"
 
 
 def _figure(ms_table: Path, out: Path) -> FigureResult:
-    return make_figure(ms_table, out, "box", y="EDSS", x="subtype")
+    return make_figure(ms_table, "box", y="EDSS", x="subtype", output_dir=out)
 
 
 def _version(out: Path, n: int) -> dict[str, bytes]:

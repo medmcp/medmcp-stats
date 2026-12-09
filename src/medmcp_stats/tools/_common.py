@@ -3,11 +3,19 @@
 from __future__ import annotations
 
 import math
+from collections.abc import Iterable, Mapping, Sequence
 from pathlib import Path
 
 import pandas as pd
 
-from medmcp_stats.engine.data import apply_where, read_table, resolve_column, writable_output
+from medmcp_stats import _outputs
+from medmcp_stats.engine.data import (
+    STACK,
+    apply_where,
+    read_table,
+    resolve_column,
+    writable_output,
+)
 from medmcp_stats.engine.plots import format_p
 
 # Every result reminds the model of the same two rules; tools add their own.
@@ -83,3 +91,31 @@ def write_csv(frame: pd.DataFrame, path: Path) -> str:
     path.parent.mkdir(parents=True, exist_ok=True)
     frame.to_csv(writable_output(path), index=False)
     return str(path)
+
+
+def sidecars(
+    paths: Iterable[str | Path | None],
+    *,
+    tool: str,
+    sources: Sequence[str | Path | None],
+    parameters: Mapping[str, object],
+) -> list[str]:
+    """Write the ``.json`` sidecar of each written file and return the sidecar paths.
+
+    Files that share a stem share one sidecar (``km_os.png``, ``.svg`` and
+    ``.pdf`` all get ``km_os.json``), so each is written once. ``parameters``
+    are the settings that shaped the result; ``None`` values are left out.
+    """
+    params = {k: v for k, v in parameters.items() if v is not None}
+    srcs = [str(s) for s in sources if s is not None]
+    written: list[str] = []
+    for path in paths:
+        if path is None:
+            continue
+        target = _outputs.sidecar_path(path)
+        if str(target) in written:
+            continue
+        writable_output(target)
+        _outputs.write_sidecar(path, stack=STACK, tool=tool, sources=srcs, parameters=params)
+        written.append(str(target))
+    return written

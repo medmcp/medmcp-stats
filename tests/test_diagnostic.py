@@ -48,11 +48,11 @@ def test_binary_prediction_matches_sklearn_and_wilson(tmp_path: Path) -> None:
     frame = _frame()
     res = diagnostic_performance(
         _write(frame, tmp_path),
-        tmp_path / "out",
         truth="diagnosis",
         positive=["MS"],
         prediction="reader",
         prediction_positive=["positive"],
+        output_dir=tmp_path / "out",
     )
     y = (frame["diagnosis"] == "MS").astype(int).to_numpy()
     p = (frame["reader"] == "positive").astype(int).to_numpy()
@@ -73,12 +73,12 @@ def test_score_without_threshold_reports_auc_only(tmp_path: Path) -> None:
     frame = _frame()
     res = diagnostic_performance(
         _write(frame, tmp_path),
-        tmp_path / "out",
         truth="diagnosis",
         positive=["MS"],
         score="risk",
         n_bootstrap=500,
         seed=3,
+        output_dir=tmp_path / "out",
     )
     y = (frame["diagnosis"] == "MS").astype(int).to_numpy()
     s = frame["risk"].to_numpy()
@@ -106,7 +106,6 @@ def test_probability_score_adds_calibration_and_decision_curve(tmp_path: Path) -
     frame = _frame()
     res = diagnostic_performance(
         _write(frame, tmp_path),
-        tmp_path / "out",
         truth="diagnosis",
         positive=["MS"],
         score="risk",
@@ -114,6 +113,7 @@ def test_probability_score_adds_calibration_and_decision_curve(tmp_path: Path) -
         score_is_probability=True,
         id_column="patient",
         n_bootstrap=300,
+        output_dir=tmp_path / "out",
     )
     y = (frame["diagnosis"] == "MS").astype(int).to_numpy()
     s = frame["risk"].to_numpy()
@@ -147,10 +147,14 @@ def test_prediction_coding_follows_its_own_values(tmp_path: Path) -> None:
     frame["call_text"] = np.where(frame["reader"] == "positive", "MS", "control")
     path = _write(frame, tmp_path)
     a = diagnostic_performance(
-        path, tmp_path / "out", truth="diagnosis", positive=["MS"], prediction="call01"
+        path, truth="diagnosis", positive=["MS"], prediction="call01", output_dir=tmp_path / "out"
     )
     b = diagnostic_performance(
-        path, tmp_path / "out", truth="diagnosis", positive=["MS"], prediction="call_text"
+        path,
+        truth="diagnosis",
+        positive=["MS"],
+        prediction="call_text",
+        output_dir=tmp_path / "out",
     )
     assert a["confusion"] == b["confusion"]
 
@@ -159,20 +163,25 @@ def test_text_truth_needs_positive_and_render_warns(tmp_path: Path) -> None:
     """A text reference is never guessed; the render rules carry the key warnings."""
     path = _write(_frame(), tmp_path)
     with pytest.raises(ValueError, match="positive"):
-        diagnostic_performance(path, tmp_path / "out", truth="diagnosis", score="risk")
+        diagnostic_performance(path, truth="diagnosis", score="risk", output_dir=tmp_path / "out")
     res = diagnostic_performance(
-        path, tmp_path / "out", truth="diagnosis", positive=["MS"], score="risk", n_bootstrap=200
+        path,
+        truth="diagnosis",
+        positive=["MS"],
+        score="risk",
+        n_bootstrap=200,
+        output_dir=tmp_path / "out",
     )
     assert "prevalence" in res["_render"] and "optimal" in res["_render"]
     assert "DeLong" in res["not_offered"]
     with pytest.raises(ValueError, match="probabilit"):
         diagnostic_performance(
             path,
-            tmp_path / "out",
             truth="diagnosis",
             positive=["MS"],
             score="risk",
             higher_is_positive=False,
             score_is_probability=True,
             n_bootstrap=200,
+            output_dir=tmp_path / "out",
         )
