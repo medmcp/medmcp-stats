@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-09
+
 ### Added
 
 - `cox_time_varying` fits a Cox model with time-varying covariates (lifelines `CoxTimeVaryingFitter`) from a start/stop table, or from one row per subject plus a table of treatment periods. Before, a treatment started during follow-up could only enter as a fixed yes/no.

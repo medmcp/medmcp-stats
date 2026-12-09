@@ -4,7 +4,7 @@ build-backend = "uv_build"
 
 [project]
 name = "medmcp-stats"
-version = "0.2.0"
+version = "0.3.0"
 description = "MedMCP stack: publication-quality statistical figures and tests on tabular data."
 readme = "README.md"
 license = { file = "LICENSE" }
