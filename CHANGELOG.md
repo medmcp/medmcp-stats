@@ -24,12 +24,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Output names: a source whose name ends in `_` or `-` (dcm2niix's `3000534_.nii.gz`) no longer gives a doubled separator (`3000534__desc-…`); `_outputs.py` from medmcp-template.
 - `contingency_test`, `agreement` and `intraclass_correlation` return a `report_sentence` like the other tests. Before, only a caption or no sentence at all.
 - `frequencies` and `intraclass_correlation` write next to the table like every other tool. Before, only these two refused that folder.
 - A column that is not in the table points to medmcp-cohort `transform_table` for values that must be computed or joined first. Before, the assistant wrote a script for them.
 - `where`: an `in` list may be written with brackets (`group in [A, B]`). Before, it matched no row.
 - `compare_groups`: a grouping column called `Group` reads "between groups", not "between Group groups".
 - Image: matplotlib's font cache is usable by the host user the core runs the stack as. Before, every start warned and rebuilt it in /tmp.
+
 
 ## [0.1.1] - 2026-11-29
 
